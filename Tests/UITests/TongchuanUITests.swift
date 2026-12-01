@@ -65,6 +65,31 @@ final class TongchuanUITests: XCTestCase {
         XCTAssertTrue(target.label.contains("印地语"))
         XCTAssertTrue(app.staticTexts["outputModeHint"].waitForExistence(timeout: 5))
     }
+    func testVolcengineArabicTurnSwitchKeepsProviderAndPaysAttentionToOutputLanguage() {
+        let app = XCUIApplication()
+        app.launchArguments = ["--ui-reset-languages"]
+        app.launch()
+        let target = app.buttons["scenePicker"]
+        waitReady(target)
+        target.tap()
+        let search = app.searchFields.firstMatch
+        waitReady(search)
+        search.tap()
+        search.typeText("Arabic")
+        let arabic = app.buttons["language-ar"]
+        waitReady(arabic)
+        arabic.tap()
+        let turn = app.buttons["volcengineTurnDirection"]
+        waitReady(turn)
+        XCTAssertTrue(turn.label.contains("对方说阿拉伯语"))
+        turn.tap()
+        XCTAssertTrue(target.label.contains("阿拉伯语 → 中文"))
+        XCTAssertTrue(app.buttons["currentProvider"].label.contains("火山引擎"))
+        XCTAssertTrue(turn.label.contains("我说中文"))
+        turn.tap()
+        XCTAssertTrue(target.label.contains("中文 → 阿拉伯语"))
+        XCTAssertEqual(app.buttons["mainAction"].label, "开始同传")
+    }
     func testListenChineseSetsAutomaticInputAndMandarinOutputWithoutConnecting() {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-reset-languages"]

@@ -16,7 +16,8 @@ struct ContentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private var hasCaptions: Bool {
-        model.source.captions.contains { !$0.text.isEmpty } || model.translation.captions.contains { !$0.text.isEmpty }
+        !model.previousCaptionSections.isEmpty || model.source.captions.contains { !$0.text.isEmpty }
+            || model.translation.captions.contains { !$0.text.isEmpty }
     }
     var body: some View {
         VStack(spacing: 14) {
@@ -139,11 +140,11 @@ struct ContentView: View {
             .disabled(!canPickLanguage)
     }
     private var swapLanguageButton: some View {
-        Button { model.swapLanguages() } label: {
+        Button { model.switchVolcengineDirection() } label: {
             Image(systemName: "arrow.left.arrow.right").font(.body.weight(.medium))
                 .frame(minWidth: 44, minHeight: 44).padding(4)
                 .background(VoiceTheme.soft, in: RoundedRectangle(cornerRadius: 12))
-        }.disabled(!model.canSwap || model.active).accessibilityLabel(model.provider == .bailian ? "自动识别源语言，无需交换" : "交换翻译方向")
+        }.disabled(!model.canSwitchVolcengineDirection).accessibilityLabel(model.provider == .bailian ? "自动识别源语言，无需交换" : "交换翻译方向")
             .accessibilityIdentifier("quickSwapLanguages")
     }
     private var canPickLanguage: Bool {
@@ -255,6 +256,13 @@ struct ContentView: View {
                     .fixedSize().disabled(model.active || model.subtitlesOnly)
                     .accessibilityIdentifier("deferChineseSpeech")
               }
+            } else if let other = model.volcengineOtherLanguage {
+                Button { model.switchVolcengineDirection() } label: {
+                    Label(model.targetCode == "zh" ? "我说中文 → \(other.shortName)" : "对方说\(other.shortName) → 中文",
+                          systemImage: model.targetCode == "zh" ? "mic" : "ear")
+                }
+                .disabled(!model.canSwitchVolcengineDirection)
+                .accessibilityIdentifier("volcengineTurnDirection")
             } else {
                 Button {
                     if model.active { confirmListening = true }
@@ -266,6 +274,7 @@ struct ContentView: View {
         }.font(.subheadline).padding(.horizontal, 24)
     }
     private var statusTitle: String {
+        if model.switchingVolcengineDirection { return model.status }
         if model.playing { return "正在播报 · 点击打断" }
         if model.localTest && model.phase == .live { return "对着手机说话，观察声音变化" }
         if model.phase == .live { return model.micMuted ? "麦克风已静音" : "正在聆听" }

@@ -97,6 +97,8 @@ final class InterpreterModel: ObservableObject {
     @Published private(set) var firstTranslationDelay: Double?
     @Published private(set) var handshakeMilliseconds: Int?
     @Published private(set) var captionDirection: String?
+    @Published private(set) var previousCaptionSections: [ConversationCaptionSection] = []
+    private var pendingVolcengineSwap = false
     private var captionTarget: String?
     private var pendingListeningChange = false
     private let chineseReader = AVSpeechSynthesizer()
@@ -158,6 +160,15 @@ final class InterpreterModel: ObservableObject {
         !active && captionTarget == "zh" && translation.captions.contains { !$0.text.isEmpty }
     }
     var canSwap: Bool { provider == .volcengine && !bidirectional && ASTLanguages.target(sourceCode) != nil }
+    var canSwitchVolcengineDirection: Bool {
+        canSwap && !localTest && (phase == .idle || phase == .live)
+    }
+    var volcengineOtherLanguage: ASTLanguage? {
+        guard canSwap, sourceCode == "zh" || targetCode == "zh" else { return nil }
+        let other = sourceCode == "zh" ? targetLanguage : sourceLanguage
+        return other.id == "en" ? nil : other
+    }
+    var switchingVolcengineDirection: Bool { pendingVolcengineSwap }
     var configuration: ASTConfiguration {
         ASTConfiguration(source: provider == .bailian ? "bailian-auto" : bidirectional ? "zhen" : sourceCode,
                          target: bidirectional ? "zhen" : multilingualConversation ? "zh" : targetCode,
@@ -253,6 +264,15 @@ final class InterpreterModel: ObservableObject {
     func swapLanguages() {
         guard canSwap else { return }
         selectPair(source: targetCode, target: sourceCode)
+    }
+    func switchVolcengineDirection() {
+        guard canSwitchVolcengineDirection else { return }
+        if phase == .idle {
+            swapLanguages()
+            return
+        }
+        pendingVolcengineSwap = true
+        stop()
     }
     func selectBidirectional() {
         guard !active else { return }
@@ -385,6 +405,7 @@ final class InterpreterModel: ObservableObject {
         source = CaptionLane(); translation = CaptionLane(); errorMessage = nil
         captionDirection = nil
         captionTarget = nil
+        previousCaptionSections.removeAll()
     }
     func readChineseCaptions() {
         guard canReadChineseCaptions else { return }
@@ -786,7 +807,8 @@ final class InterpreterModel: ObservableObject {
         if localTest { cleanup(); status = "本机收音测试已结束"; return }
         if phase == .connecting { cleanup(); status = "已取消连接"; return }
         guard phase == .live else { return }
-        phase = .finishing; status = "正在完成最后一句"
+        phase = .finishing
+        status = pendingVolcengineSwap ? "正在切换火山翻译方向" : "正在完成最后一句"
         audio?.stopCapture(); streamContinuation?.finish()
         let run = generation
         let sender = sendTask
@@ -803,7 +825,8 @@ final class InterpreterModel: ObservableObject {
     }
     private func finishReceiving() {
         deadlineTask?.cancel()
-        phase = .finishing; status = "正在播完译音"
+        phase = .finishing
+        status = pendingVolcengineSwap ? "播完本句后切换方向" : "正在播完译音"
         audio?.stopCapture(); streamContinuation?.finish()
         sendTask?.cancel()
         client?.disconnect()
@@ -821,10 +844,33 @@ final class InterpreterModel: ObservableObject {
             }
             self.source.end(); self.translation.end()
             let shouldRead = self.readsChineseOnFinish && self.playbackEnabled
-            self.cleanup(); self.status = "本次同传已结束"
+            let swap = self.pendingVolcengineSwap
+            let wasMuted = self.micMuted
+            self.cleanup()
+            if swap {
+                self.resumeWithSwappedVolcengineDirection(micWasMuted: wasMuted)
+                return
+            }
+            self.status = "本次同传已结束"
             if shouldRead { self.readChineseCaptions() }
         }
     }
+    private func resumeWithSwappedVolcengineDirection(micWasMuted: Bool) {
+        if let captionDirection, (source.captions + translation.captions).contains(where: { !$0.text.isEmpty }) {
+            previousCaptionSections.append(ConversationCaptionSection(
+                direction: captionDirection, source: source.captions, translation: translation.captions))
+            if previousCaptionSections.count > 12 { previousCaptionSections.removeFirst() }
+        }
+        source = CaptionLane(); translation = CaptionLane()
+        swapLanguages()
+        captionDirection = translationTitle
+        captionTarget = targetCode
+        attempted = []; attempted.insert(.volcengine)
+        switchNotice = ""; latestFailure = ""; pendingSwitchReason = ""
+        startSession(resuming: true)
+        if active { micMuted = micWasMuted }
+    }
+
     private func serviceFailed(_ message: String) {
         latestFailure = message
         guard phase != .finishing, let backup = eligibleBackup else { fail(message); return }
@@ -843,6 +889,7 @@ final class InterpreterModel: ObservableObject {
         cleanup(); errorMessage = message; status = "连接已停止"
     }
     private func cleanup() {
+        pendingVolcengineSwap = false
         sessionOutputMode = nil
         generation = UUID()
         deadlineTask?.cancel(); drainTask?.cancel(); connectionTask?.cancel(); captureWatchdog?.cancel()
