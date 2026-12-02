@@ -19,6 +19,7 @@ final class AudioIO {
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
     private var capture: PCMInputQueue?
+    private(set) var echoCancelledCapture = false
     private var meterInstalled = false
     var onLevel: (@Sendable (Float) -> Void)?
     var onOutputLevel: (@Sendable (Float) -> Void)?
@@ -44,6 +45,8 @@ final class AudioIO {
         try session.setPreferredIOBufferDuration(0.02)
         try session.setActive(true)
         guard session.isInputAvailable else { throw AudioError.noInput }
+        let usesSpeaker = session.currentRoute.outputs.contains { $0.portType == .builtInSpeaker }
+        if usesSpeaker { try engine.inputNode.setVoiceProcessingEnabled(true) }
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: outputFormat)
         let reportOutput = onOutputLevel
@@ -54,15 +57,49 @@ final class AudioIO {
             reportOutput?(min(1, sqrt(energy / Float(buffer.frameLength)) * 6))
         }
         meterInstalled = true
+        // Capture and render on the same Voice Processing I/O unit so the
+        // echo canceller receives the actual loudspeaker reference.
+        if usesSpeaker {
+            let input = engine.inputNode
+            let hardware = input.outputFormat(forBus: 0)
+            guard hardware.sampleRate > 0, hardware.channelCount > 0,
+                  let mono = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000,
+                                           channels: 1, interleaved: true),
+                  let converter = AVAudioConverter(from: hardware, to: mono) else { throw AudioError.format }
+            var framer = PCMFramer()
+            let received = onInputBuffer
+            let meter = onLevel
+            input.installTap(onBus: 0, bufferSize: 1024, format: hardware) { buffer, _ in
+                let capacity = AVAudioFrameCount(ceil(Double(buffer.frameLength) * 16000 / hardware.sampleRate)) + 32
+                guard let out = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: capacity) else { return }
+                var supplied = false
+                var error: NSError?
+                let result = converter.convert(to: out, error: &error) { _, status in
+                    if supplied { status.pointee = .noDataNow; return nil }
+                    supplied = true; status.pointee = .haveData; return buffer
+                }
+                if result == .error { failure("麦克风重采样失败"); return }
+                guard out.frameLength > 0, let samples = out.int16ChannelData?[0] else { return }
+                let data = Data(bytes: samples, count: Int(out.frameLength) * 2)
+                received?(data.count)
+                meter?(PCMLevel.normalized(data))
+                framer.append(data).forEach(emit)
+            }
+            echoCancelledCapture = true
+        }
         engine.prepare()
         try engine.start()
         player.play()
+        if echoCancelledCapture { return }
         let queue = PCMInputQueue(emit: emit, meter: onLevel ?? { _ in },
                                   received: onInputBuffer ?? { _ in }, failure: failure)
         capture = queue
         try queue.start()
     }
-    func stopCapture() { capture?.stop(); capture = nil }
+    func stopCapture() {
+        if echoCancelledCapture { engine.inputNode.removeTap(onBus: 0); echoCancelledCapture = false }
+        capture?.stop(); capture = nil
+    }
     func play(_ data: Data) throws {
         pendingPCM.append(data)
         let count = pendingPCM.count / 2

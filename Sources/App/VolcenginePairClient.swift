@@ -221,6 +221,15 @@ final class VolcenginePairClient: TranslationClient {
         case 652:
             if run.current.text.isEmpty { run.current.text = response.text }
             run.current.language = response.sourceLanguage; run.current.endMS = response.endMilliseconds
+            // Reroute immediately on a confirmed first source sentence, even
+            // while the original speaker is continuing. No rejected PCM is played.
+            if run.originals.isEmpty, let turn = turns.first, !turn.retried,
+               !run.current.text.isEmpty,
+               VolcenginePairLanguage.identify(run.current.text, detected: response.sourceLanguage, partner: partner) == run.configuration.target {
+                attempt = nil; run.close()
+                turn.retried = true; turn.preferredSource = run.configuration.target
+                drive(); return
+            }
             if !run.current.text.isEmpty { run.originals.append(run.current) }
             run.current = Sentence()
         case 653:

@@ -5,6 +5,24 @@ import XCTest
 // handles voice boundaries, session lifetimes, replay and the audio/subtitles delivered to the UI.
 final class VolcenginePairClientTests: XCTestCase {
     @MainActor
+    func testConfirmedArabicPrefixReroutesBeforeEndOfSpeech() async throws {
+        let service = ReplayService()
+        let client = service.makePair()
+        defer { client.disconnect() }
+        try await client.connect(key: "offline", configuration: ASTConfiguration(source: "zh", target: "ar"))
+        try await waitUntil { service.events.contains { $0.event == 150 } }
+        let firstFrame = SpokenTurn.arabic.frames[0]
+        try await client.sendAudio(firstFrame)
+        try await waitUntil { service.sessions.first?.speechFrames.count == 1 }
+        let outgoing = try XCTUnwrap(service.sessions.first)
+        XCTAssertFalse(outgoing.receivedFinish)
+        outgoing.receive(ASTResponse(event: 652, text: SpokenTurn.arabic.original, sourceLanguage: "ar"))
+        try await waitUntil { service.sessions.last?.configuration?.target == "zh" && service.sessions.last?.speechFrames.count == 1 }
+        XCTAssertEqual(service.sessions.last?.speechFrames, [firstFrame])
+        XCTAssertFalse(service.events.contains { $0.event == 352 })
+    }
+
+    @MainActor
     func testArabicFirstThenMandarinThenArabicWithoutChangingDirection() async throws {
         let service = ReplayService()
         let client = service.makePair()

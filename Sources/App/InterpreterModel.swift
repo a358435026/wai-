@@ -833,7 +833,7 @@ final class InterpreterModel: ObservableObject {
                             if self.playing && !speaking { self.speakerHoldUntil = Date().addingTimeInterval(0.25) }
                             if self.playing != speaking { self.playing = speaking }
                         }
-                        self.capturePausedForSpeaker = audio.isSpeaker &&
+                        self.capturePausedForSpeaker = audio.isSpeaker && (!audio.echoCancelledCapture || self.multilingualConversation) &&
                             (Date() < self.speakerHoldUntil || (self.multilingualConversation && self.turnSpeaker.isSpeaking))
                         if self.capturePausedForSpeaker && !self.micMuted { self.speakerSuppressedPackets += 1 }
                         let packet = (self.micMuted || self.capturePausedForSpeaker) ? Data(repeating: 0, count: data.count) : data
