@@ -100,15 +100,26 @@ struct ContentView: View {
     }
     private var languageBar: some View {
         Group {
-            if model.bidirectional {
-                Button { showConversationModes = true } label: {
+            if model.bidirectional || model.volcenginePairAutomatic {
+                Button { quickLanguagePicker = .target } label: {
                     HStack(spacing: 8) {
-                        Text("中英 ↔ 中英")
-                        Image(systemName: "chevron.down").font(.caption)
+                        LanguageEmblem(code: "zh", provider: .volcengine)
+                            .accessibilityHidden(true)
+                        Text("中文")
+                        Image(systemName: "arrow.left.arrow.right")
+                            .font(.subheadline).foregroundColor(.secondary)
+                        LanguageEmblem(code: model.targetCode, provider: .volcengine)
+                            .accessibilityHidden(true)
+                        Text(model.targetLanguage.shortName)
+                        Image(systemName: "chevron.down").font(.caption).foregroundColor(.secondary)
                     }
                     .font(.headline).frame(maxWidth: .infinity, minHeight: 48)
                     .contentShape(Rectangle())
-                }.disabled(model.active).accessibilityIdentifier("bilingualDirection")
+                }
+                .accessibilityLabel("中文 ↔ \(model.targetLanguage.shortName)")
+                .accessibilityHint("选择对方的语言")
+                .accessibilityIdentifier(model.bidirectional ? "bilingualDirection" : "scenePicker")
+                .disabled(!canPickLanguage)
             } else if dynamicTypeSize.isAccessibilitySize {
                 VStack(spacing: 8) {
                     HStack { sourceLanguageButton; swapLanguageButton }
@@ -168,10 +179,10 @@ struct ContentView: View {
         let selected = field == .source ? model.sourceCode : model.targetCode
         let choices = field == .source ? ASTLanguages.sources : model.availableTargets
         return NavigationView {
-            LanguageSelectionView(title: field == .source ? "说话语言" : "目标语言",
+            LanguageSelectionView(title: field == .source ? "说话语言" : targetPickerTitle,
                 options: choices, selected: selected, showSpeechSupport: field == .target && !model.multilingualConversation,
                 provider: model.provider) { code in
-                    if code == selected && !model.bidirectional { quickLanguagePicker = nil; return }
+                    if code == selected { quickLanguagePicker = nil; return }
                     if model.active { pendingQuickLanguage = code }
                     else { applyQuickLanguage(field, code: code) }
                 }
@@ -195,6 +206,16 @@ struct ContentView: View {
         model.requestLanguageChange(field, code: code)
         pendingQuickLanguage = nil
         quickLanguagePicker = nil
+    }
+    private var targetPickerTitle: String {
+        model.bidirectional || model.volcenginePairAutomatic ? "对方的语言" : "目标语言"
+    }
+    private var conversationModeTitle: String {
+        if model.bidirectional { return "中英自动互译" }
+        if model.volcenginePairAutomatic { return "双向自动互译" }
+        if model.multilingualConversation { return "多语自动对话" }
+        if model.listenChinese { return "听外语译中文" }
+        return "固定方向"
     }
     private var sessionNotes: some View {
         VStack(spacing: 8) {
@@ -223,8 +244,7 @@ struct ContentView: View {
             HStack {
                 Button { showConversationModes = true } label: {
                     HStack {
-                        Label(model.bidirectional ? "中英自动互译" : model.multilingualConversation ? "多语自动对话" : "选择对话模式",
-                              systemImage: "arrow.left.arrow.right")
+                        Label(conversationModeTitle, systemImage: "arrow.left.arrow.right")
                         Spacer()
                         Image(systemName: "chevron.down").font(.caption)
                     }
@@ -234,8 +254,14 @@ struct ContentView: View {
                 .buttonStyle(.plain)
                 .background(VoiceTheme.surface, in: RoundedRectangle(cornerRadius: 12))
                 .disabled(model.active)
+                .accessibilityLabel("对话模式：\(conversationModeTitle)")
                 .accessibilityIdentifier("conversationMode")
                 .confirmationDialog("对话模式", isPresented: $showConversationModes, titleVisibility: .visible) {
+                    if let partner = model.selectedVolcenginePartner, partner.id != "en" {
+                        Button("中文 ↔ \(partner.shortName) · 火山") { model.selectVolcenginePairConversation() }
+                    } else {
+                        Button("双向自动互译 · 火山") { model.selectVolcenginePairConversation() }
+                    }
                     Button("中英自动互译 · 火山") { model.selectBidirectional() }
                     Button("多语自动对话 · 百炼") { model.selectMultilingualConversation() }
                     Button("固定方向") { model.selectFixedDirection() }
@@ -243,8 +269,12 @@ struct ContentView: View {
                 }
             }
             if model.bidirectional {
-                Text("火山自动互译支持中英。其他语言可选多语自动对话或固定方向。")
+                Text("说中文译成英语，说英语译成中文。轻点上方语言可更换对话语种。")
                     .font(.caption).foregroundStyle(.secondary)
+            } else if model.volcenginePairAutomatic {
+                Text("对方说\(model.targetLanguage.shortName)时译成中文，你说中文时译成\(model.targetLanguage.shortName)。")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("pairedConversationHint")
             } else if model.multilingualConversation {
                 Text("外语译成中文。中文回复跟随最近识别的外语，识别前使用默认语言。")
                     .font(.caption).foregroundStyle(.secondary)
@@ -307,7 +337,7 @@ struct ContentView: View {
             }
             Button { model.showSettings = true } label: {
                 HStack(spacing: 5) {
-                    Text(dynamicTypeSize.isAccessibilitySize ? model.provider.title : "\(model.provider.title) · \(model.bidirectional || model.multilingualConversation ? "自动对话" : model.provider == .bailian ? "自动识别源语言" : "固定翻译方向")")
+                    Text(dynamicTypeSize.isAccessibilitySize ? model.provider.title : "\(model.provider.title) · \(model.bidirectional || model.volcenginePairAutomatic || model.multilingualConversation ? "自动对话" : model.provider == .bailian ? "自动识别源语言" : "固定翻译方向")")
                     Image(systemName: "chevron.right").font(.caption2)
                 }.font(.caption).foregroundColor(.secondary).frame(minHeight: 36)
             }.disabled(model.active).accessibilityIdentifier("currentProvider")
@@ -356,6 +386,8 @@ struct ContentView: View {
                 Section("翻译语言") {
                     if model.provider == .bailian {
                         HStack { Text("源语言"); Spacer(); Text("自动识别（60语种）").foregroundColor(.secondary) }
+                    } else if model.bidirectional || model.volcenginePairAutomatic {
+                        HStack { Text("我的语言"); Spacer(); Text("中文（普通话）").foregroundColor(.secondary) }
                     } else {
                     NavigationLink(isActive: $sourcePickerOpen) {
                         LanguageSelectionView(title: "源语言", options: ASTLanguages.sources,
@@ -367,19 +399,19 @@ struct ContentView: View {
                     }.accessibilityIdentifier("sourceLanguagePicker")
                     }
                     NavigationLink(isActive: $targetPickerOpen) {
-                        LanguageSelectionView(title: "目标语言", options: model.availableTargets,
+                        LanguageSelectionView(title: targetPickerTitle, options: model.availableTargets,
                             selected: model.targetCode, showSpeechSupport: !model.multilingualConversation, provider: model.provider) { code in
                                 model.selectTarget(code); targetPickerOpen = false
                             }
                     } label: {
-                        HStack { Text("目标语言"); Spacer(); Text(model.targetLanguage.name).foregroundColor(.secondary) }
+                        HStack { Text(targetPickerTitle); Spacer(); Text(model.targetLanguage.name).foregroundColor(.secondary) }
                     }.accessibilityIdentifier("targetLanguagePicker")
-                    if model.provider == .volcengine {
+                    if model.provider == .volcengine && !model.bidirectional && !model.volcenginePairAutomatic {
                     Button { model.swapLanguages() } label: {
                         Label("交换源语言与目标语言", systemImage: "arrow.up.arrow.down")
                     }.disabled(!model.canSwap).accessibilityIdentifier("swapLanguages")
                     }
-                    Text(model.provider == .bailian ? "百炼自动识别源语言。60种译入语言中29种可播报；其余自动仅字幕。" : "当前接口要求至少一端为中文或英语。方言仅作为输入；中英混合识别只能译成中文或英语。")
+                    Text(languageSettingsHint)
                         .font(.footnote).foregroundColor(.secondary)
                 }
                 Section("输出方式") {
@@ -412,10 +444,6 @@ struct ContentView: View {
                     Button { model.selectBidirectional() } label: {
                         Label("中英自动互译", systemImage: "arrow.triangle.2.circlepath")
                     }
-                    if model.bidirectional {
-                        Text("同一个会话中，中文译成英文，英文译成中文。其他外语请用多语自动对话。")
-                            .font(.footnote).foregroundColor(.secondary)
-                    }
                 }
                 }
                 Section { Text("切换语言或输出方式前需要结束当前会话。会记住上次选择的语言与字幕模式。")
@@ -423,6 +451,12 @@ struct ContentView: View {
             }.navigationTitle("语言与输出").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Button("完成") { showScenes = false } } }
         }.navigationViewStyle(.stack)
+    }
+    private var languageSettingsHint: String {
+        if model.provider == .bailian { return "百炼自动识别源语言。60种译入语言中29种可播报；其余自动仅字幕。" }
+        if model.volcenginePairAutomatic { return "双方轮流讲话即可。系统逐句判断方向，反向重译会多等片刻，也可能额外消耗火山额度。" }
+        if model.bidirectional { return "双方可以轮流说中文和英语。选择对方的语言可更换对话语种。" }
+        return "当前接口要求至少一端为中文或英语。方言仅作为输入；中英混合识别只能译成中文或英语。"
     }
     private var diagnostics: some View {
         NavigationView {

@@ -24,6 +24,7 @@ public struct Caption: Identifiable, Equatable, Sendable {
     public let id: UUID
     public var text: String
     public var final: Bool
+    public var direction: String? = nil
     public init(id: UUID = UUID(), text: String = "", final: Bool = false) {
         self.id = id; self.text = text; self.final = final
     }
@@ -49,11 +50,13 @@ public struct CaptionLane: Sendable {
         if !captions.isEmpty { captions[captions.count - 1].final = true }
     }
     // Qwen completion replaces the full item, rather than appending it twice.
-    public mutating func set(id: String, text: String, final: Bool) {
+    public mutating func set(id: String, text: String, final: Bool, direction: String? = nil) {
         if let uuid = remoteIDs[id], let index = captions.firstIndex(where: { $0.id == uuid }) {
             captions[index].text = text; captions[index].final = final
+            if let direction { captions[index].direction = direction }
         } else {
-            let caption = Caption(text: text, final: final)
+            var caption = Caption(text: text, final: final)
+            caption.direction = direction
             remoteIDs[id] = caption.id; captions.append(caption)
         }
         if captions.count > 100 { captions.removeFirst(captions.count - 100) }

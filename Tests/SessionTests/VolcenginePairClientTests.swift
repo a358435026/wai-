@@ -1,0 +1,208 @@
+import XCTest
+@testable import Tongchuan
+
+// Records the original uplink bytes and replays AST wire events. The real pair client
+// handles voice boundaries, session lifetimes, replay and the audio/subtitles delivered to the UI.
+final class VolcenginePairClientTests: XCTestCase {
+    @MainActor
+    func testArabicFirstThenMandarinThenArabicWithoutChangingDirection() async throws {
+        let service = ReplayService()
+        let client = service.makePair()
+        defer { client.disconnect() }
+        try await client.connect(key: "offline", configuration: ASTConfiguration(source: "zh", target: "ar"))
+        try await waitUntil { service.events.contains { $0.event == 150 } }
+
+        // Queue all three utterances before waiting for the cloud responses.
+        let turns: [SpokenTurn] = [.arabic, .mandarin, .arabic]
+        for turn in turns {
+            try await speak(turn, to: client)
+        }
+        try await client.finish()
+        try await waitUntil { service.events.contains { $0.event == 152 } || !service.errors.isEmpty }
+        XCTAssertTrue(service.errors.isEmpty, service.errors.joined(separator: ", "))
+        let targets = service.events.filter { $0.event == 661 && $0.final }
+        let sources = service.events.filter { $0.event == 660 && $0.final }
+        XCTAssertEqual(sources.map(\.text), turns.map(\.original))
+        XCTAssertEqual(targets.map(\.text), turns.map(\.translation))
+        XCTAssertEqual(sources.map(\.sourceLanguage), turns.map { Optional($0.source) })
+        XCTAssertEqual(sources.map(\.captionID), targets.map(\.captionID))
+        XCTAssertEqual(Set(targets.map(\.captionID)).count, turns.count)
+        XCTAssertFalse(targets.contains { $0.captionID.isEmpty })
+        let played = service.events.filter { $0.event == 352 }.reduce(into: Data()) { $0.append($1.audio) }
+        XCTAssertEqual(played, turns.reduce(into: Data()) { $0.append($1.translatedAudio) })
+        XCTAssertEqual(service.events.last?.event, 152)
+
+        let spokenSessions = service.sessions.filter { $0.turn != nil }
+        // Check every non-silent frame including the first syllable and final frame
+        // on the incorrectly oriented attempt AND on its reverse-language replay.
+        for session in spokenSessions {
+            let turn = try XCTUnwrap(session.turn)
+            XCTAssertEqual(session.speechFrames, turn.frames)
+        }
+        let correctSessions = spokenSessions.filter { $0.configuration?.source == $0.turn?.source }
+        XCTAssertEqual(correctSessions.compactMap { $0.configuration?.target }, ["zh", "ar", "zh"])
+        let firstAttempt = try XCTUnwrap(spokenSessions.first)
+        XCTAssertEqual(firstAttempt.configuration?.target, "ar")
+        let count = service.events.count
+        firstAttempt.emitCloudResult()
+        XCTAssertEqual(service.events.count, count, "A late callback replayed a retired turn")
+    }
+
+    @MainActor
+    func testMandarinCanStartAndSameSpeakerCanContinueWhenWrongDirectionReturnsNothing() async throws {
+        let service = ReplayService()
+        service.omitIncorrectTranscripts = true
+        let client = service.makePair()
+        defer { client.disconnect() }
+        try await client.connect(key: "offline", configuration: ASTConfiguration(source: "zh", target: "ar"))
+        try await waitUntil { service.events.contains { $0.event == 150 } }
+        try await speak(.mandarin, to: client)
+        try await waitUntil { service.events.contains { $0.event == 661 && $0.final } || !service.errors.isEmpty }
+        try await speak(.mandarin, to: client)
+        try await speak(.arabic, to: client)
+        try await client.finish()
+        try await waitUntil { service.events.contains { $0.event == 152 } || !service.errors.isEmpty }
+        XCTAssertTrue(service.errors.isEmpty, service.errors.joined(separator: ", "))
+        let turns: [SpokenTurn] = [.mandarin, .mandarin, .arabic]
+        XCTAssertEqual(service.events.filter { $0.event == 661 && $0.final }.map(\.text), turns.map(\.translation))
+        XCTAssertEqual(service.events.filter { $0.event == 352 }.reduce(into: Data()) { $0.append($1.audio) },
+                       turns.reduce(into: Data()) { $0.append($1.translatedAudio) })
+        XCTAssertTrue(service.sessions.contains { $0.turn != nil && $0.configuration?.source != $0.turn?.source })
+    }
+
+    @MainActor
+    func testDisconnectSilencesDelayedCloudAudioAndCaptions() async throws {
+        let service = ReplayService()
+        service.holdFinish = true
+        let client = service.makePair()
+        try await client.connect(key: "offline", configuration: ASTConfiguration(source: "zh", target: "ar"))
+        try await waitUntil { service.events.contains { $0.event == 150 } }
+        try await speak(.arabic, to: client)
+        try await waitUntil { service.sessions.contains { $0.receivedFinish } }
+        XCTAssertFalse(service.events.contains { $0.event == 352 || $0.event == 661 })
+        client.disconnect()
+        let count = service.events.count
+        for session in service.sessions { session.emitCloudResult() }
+        await Task.yield()
+        XCTAssertEqual(service.events.count, count)
+        XCTAssertTrue(service.errors.isEmpty)
+    }
+
+    @MainActor
+    private func speak(_ turn: SpokenTurn, to client: VolcenginePairClient) async throws {
+        for frame in turn.frames { try await client.sendAudio(frame) }
+        for _ in 0..<12 { try await client.sendAudio(Data(repeating: 0, count: PCMFramer.frameBytes)) }
+    }
+
+    @MainActor
+    private func waitUntil(_ condition: () -> Bool) async throws {
+        let deadline = Date().addingTimeInterval(8)
+        while !condition() {
+            guard Date() < deadline else { throw ReplayError.timeout }
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+    }
+}
+
+private enum ReplayError: Error { case timeout }
+
+private enum SpokenTurn: Equatable {
+    case arabic, mandarin
+
+    var source: String { self == .arabic ? "ar" : "zh" }
+    var original: String { self == .arabic ? "كم سعر هذه الدراجة؟" : "这辆车明天发货。" }
+    var translation: String { self == .arabic ? "这辆自行车多少钱？" : "سيتم شحن الدراجة غدًا." }
+    var translatedAudio: Data { self == .arabic ? Data([0x51, 0x52, 0x53, 0x54]) : Data([0x61, 0x62, 0x63, 0x64]) }
+    var frames: [Data] {
+        // Deterministic 16-bit PCM. The changing frame tag also detects dropped or reordered audio.
+        (0..<12).map { index in
+            let tag: UInt8 = self == .arabic ? 0x21 : 0x31
+            let pattern: [UInt8] = [tag, 0x22, UInt8(index), 0xDE]
+            return Data((0..<PCMFramer.frameBytes).map { pattern[$0 % pattern.count] })
+        }
+    }
+}
+
+@MainActor
+private final class ReplayService {
+    var sessions = [ReplaySocket]()
+    var events = [ASTResponse]()
+    var errors = [String]()
+    var holdFinish = false
+    var omitIncorrectTranscripts = false
+
+    func makePair() -> VolcenginePairClient {
+        VolcenginePairClient(onResponse: { [weak self] in self?.events.append($0) },
+                             onError: { [weak self] in self?.errors.append($0.localizedDescription) },
+                             makeClient: { [unowned self] receive, _ in
+            let socket = ReplaySocket(receive: receive, service: self)
+            self.sessions.append(socket)
+            return socket
+        })
+    }
+}
+
+@MainActor
+private final class ReplaySocket: TranslationClient {
+    let receive: (ASTResponse) -> Void
+    unowned let service: ReplayService
+    var configuration: ASTConfiguration?
+    var speechFrames = [Data]()
+    var receivedFinish = false
+    var turn: SpokenTurn? { speechFrames.first.map { $0.first == 0x21 ? .arabic : .mandarin } }
+
+    init(receive: @escaping (ASTResponse) -> Void, service: ReplayService) {
+        self.receive = receive
+        self.service = service
+    }
+
+    func connect(key: String, configuration: ASTConfiguration) async throws {
+        self.configuration = configuration
+        receive(ASTResponse(event: 150))
+    }
+
+    func sendAudio(_ pcm: Data) async throws {
+        guard pcm.contains(where: { $0 != 0 }) else { return }
+        speechFrames.append(pcm)
+        if speechFrames.count == 1, let turn {
+            let correct = configuration?.source == turn.source
+            send(350)
+            send(352, audio: correct ? Data(turn.translatedAudio.prefix(2)) : Data([0xEE, 0xEF]))
+            XCTAssertFalse(service.events.contains { $0.event == 352 && $0.audio.contains(0xEE) },
+                           "Original-language audio escaped before language detection")
+        }
+    }
+
+    func finish() async throws {
+        receivedFinish = true
+        if !service.holdFinish { emitCloudResult() }
+    }
+
+    func disconnect() {}
+
+    // Intentionally allow callbacks after disconnect(), as buffered WebSocket callbacks can arrive late.
+    func emitCloudResult() {
+        guard let turn else { send(152); return }
+        let correct = configuration?.source == turn.source
+        if correct || !service.omitIncorrectTranscripts {
+            send(650)
+            send(651, text: turn.original)
+            send(652, language: turn.source)
+            send(653)
+            send(654, text: correct ? turn.translation : turn.original)
+            send(655)
+        }
+        send(352, audio: correct ? Data(turn.translatedAudio.suffix(2)) : Data([0xEE, 0xEF]))
+        send(351)
+        send(152)
+    }
+
+    private func send(_ event: Int, text: String = "", audio: Data = Data(), language: String? = nil) {
+        var bytes = ProtoWire.int(2, UInt64(event))
+        if !text.isEmpty { bytes += ProtoWire.string(4, text) }
+        if !audio.isEmpty { bytes += ProtoWire.bytes(3, audio) }
+        if let language { bytes += ProtoWire.string(10, language) }
+        do { receive(try ASTResponse(data: bytes)) }
+        catch { XCTFail("Malformed replay event: \(error)") }
+    }
+}

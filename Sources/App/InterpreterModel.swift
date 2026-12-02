@@ -32,6 +32,7 @@ final class InterpreterModel: ObservableObject {
     @Published private(set) var sourceCode = "zh"
     @Published private(set) var targetCode = "en"
     @Published private(set) var bidirectional = false
+    @Published private(set) var volcenginePairAutomatic = false
     @Published private(set) var multilingualConversation = UserDefaults.standard.bool(forKey: "routing.multilingual") {
         didSet { UserDefaults.standard.set(multilingualConversation, forKey: "routing.multilingual") }
     }
@@ -138,12 +139,20 @@ final class InterpreterModel: ObservableObject {
     }
 
     var targetLanguage: ASTLanguage { provider == .bailian ? BailianLanguages.target(targetCode)! : ASTLanguages.target(targetCode)! }
+    private static let pairPartners = ASTLanguages.spoken.filter { $0.id != "zh" && $0.defaultSpeech }
+    var selectedVolcenginePartner: ASTLanguage? {
+        guard provider == .volcengine, sourceCode == "zh" || targetCode == "zh" else { return nil }
+        let partner = sourceCode == "zh" ? targetCode : sourceCode
+        return Self.pairPartners.first { $0.id == partner }
+    }
     var availableTargets: [ASTLanguage] {
         if multilingualConversation { return BailianLanguages.targets.filter { BailianTextTranslation.replyCodes.contains($0.id) } }
+        if bidirectional || volcenginePairAutomatic { return Self.pairPartners }
         return provider == .bailian ? BailianLanguages.targets : ASTLanguages.targets(for: sourceCode)
     }
     var translationTitle: String {
         if bidirectional { return "中英自动互译" }
+        if volcenginePairAutomatic { return "中文 ↔ \(targetLanguage.shortName)" }
         if multilingualConversation { return "多语自动对话 · 回复\(replyLanguage.shortName)" }
         return "\(sourceLanguage.shortName) → \(targetLanguage.shortName)"
     }
@@ -159,7 +168,7 @@ final class InterpreterModel: ObservableObject {
     var canReadChineseCaptions: Bool {
         !active && captionTarget == "zh" && translation.captions.contains { !$0.text.isEmpty }
     }
-    var canSwap: Bool { provider == .volcengine && !bidirectional && ASTLanguages.target(sourceCode) != nil }
+    var canSwap: Bool { provider == .volcengine && !bidirectional && !volcenginePairAutomatic && ASTLanguages.target(sourceCode) != nil }
     var canSwitchVolcengineDirection: Bool {
         canSwap && !localTest && (phase == .idle || phase == .live)
     }
@@ -181,7 +190,7 @@ final class InterpreterModel: ObservableObject {
             customTarget: termsTarget, custom: customTerms)
     }
     private var eligibleBackup: (provider: TranslationProvider, configuration: ASTConfiguration)? {
-        guard automaticFallback, !localTest, !listenChinese, !multilingualConversation,
+        guard automaticFallback, !localTest, !listenChinese, !multilingualConversation, !bidirectional, !volcenginePairAutomatic,
               let next = FailoverPolicy.destination(current: provider, tried: attempted,
                   configured: Set(TranslationProvider.allCases.filter { KeychainStore.read(provider: $0) != nil })),
               let recipe = FailoverPolicy.configuration(for: next, current: configuration, automaticSource: backupSource) else { return nil }
@@ -189,7 +198,7 @@ final class InterpreterModel: ObservableObject {
         return (next, recipe)
     }
     var fallbackDescription: String {
-        if multilingualConversation || bidirectional { return "自动对话使用当前服务。连接失败时保留自动方向，可重试或改用另一种模式。" }
+        if multilingualConversation || bidirectional || volcenginePairAutomatic { return "自动对话使用当前服务。连接失败时保留自动方向，可重试或改用另一种模式。" }
         if listenChinese { return "听外语模式需要百炼自动识别源语言。不会切到固定源语种。" }
         let current = configuration
         let next: TranslationProvider = provider == .bailian ? .volcengine : .bailian
@@ -205,17 +214,25 @@ final class InterpreterModel: ObservableObject {
     }
     func selectSource(_ code: String) {
         guard provider == .volcengine, !active, ASTLanguages.source(code) != nil else { return }
-        bidirectional = false; sourceCode = code
+        bidirectional = false; volcenginePairAutomatic = false; sourceCode = code
         if ASTLanguages.validationError(source: code, target: targetCode) != nil {
             targetCode = code == "zh" ? "en" : "zh"
         }
+        restoreAutomaticPartnerIfPreferred()
         persistLanguages()
     }
     func selectTarget(_ code: String) {
         guard !active, availableTargets.contains(where: { $0.id == code }) else { return }
+        if provider == .volcengine, bidirectional || volcenginePairAutomatic {
+            setAutomaticPartner(code)
+            persistLanguages()
+            return
+        }
         if code != "zh" { listenChinese = false }
         if code == "zh" { multilingualConversation = false }
-        bidirectional = false; targetCode = code; persistLanguages()
+        bidirectional = false; targetCode = code
+        restoreAutomaticPartnerIfPreferred()
+        persistLanguages()
     }
     func enterChineseListening() {
         guard !localTest else { return }
@@ -259,6 +276,7 @@ final class InterpreterModel: ObservableObject {
     }
     func selectPair(source: String, target: String) {
         guard provider == .volcengine, !active, ASTLanguages.validationError(source: source, target: target) == nil else { return }
+        selectFixedDirection()
         bidirectional = false; sourceCode = source; targetCode = target; persistLanguages()
     }
     func swapLanguages() {
@@ -279,8 +297,33 @@ final class InterpreterModel: ObservableObject {
         listenChinese = false
         multilingualConversation = false
         selectProvider(.volcengine, preserveCaptions: true)
-        selectPair(source: "zh", target: "en"); bidirectional = true
+        setAutomaticPartner("en")
         persistLanguages()
+    }
+    func selectVolcenginePairConversation() {
+        guard !active else { return }
+        let previous = selectedVolcenginePartner?.id ?? targetCode
+        let saved = UserDefaults.standard.string(forKey: "routing.lastFirePartner")
+        let partner = [previous, saved].compactMap { $0 }.first { code in
+            code != "en" && Self.pairPartners.contains { $0.id == code }
+        } ?? "ar"
+        selectProvider(.volcengine, preserveCaptions: true)
+        listenChinese = false
+        multilingualConversation = false
+        setAutomaticPartner(partner)
+        persistLanguages()
+    }
+    private func setAutomaticPartner(_ partner: String) {
+        sourceCode = "zh"; targetCode = partner
+        bidirectional = partner == "en"
+        volcenginePairAutomatic = !bidirectional
+        UserDefaults.standard.set(false, forKey: "routing.fireExplicitFixed")
+        if volcenginePairAutomatic { UserDefaults.standard.set(partner, forKey: "routing.lastFirePartner") }
+    }
+    private func restoreAutomaticPartnerIfPreferred() {
+        guard !UserDefaults.standard.bool(forKey: "routing.fireExplicitFixed"),
+              let partner = selectedVolcenginePartner, partner.id != "en" else { return }
+        setAutomaticPartner(partner.id)
     }
     func selectMultilingualConversation() {
         guard !active else { return }
@@ -293,6 +336,8 @@ final class InterpreterModel: ObservableObject {
     func selectFixedDirection() {
         guard !active else { return }
         bidirectional = false
+        volcenginePairAutomatic = false
+        if provider == .volcengine { UserDefaults.standard.set(true, forKey: "routing.fireExplicitFixed") }
         multilingualConversation = false
         listenChinese = false
         persistLanguages()
@@ -325,6 +370,8 @@ final class InterpreterModel: ObservableObject {
         }
         bidirectional = provider == .volcengine && sourceCode == "zh" && targetCode == "en"
             && (defaults.object(forKey: "routing.fireBilingual") as? Bool ?? true)
+        volcenginePairAutomatic = false
+        restoreAutomaticPartnerIfPreferred()
     }
     init() {
         provider = TranslationProvider(rawValue: UserDefaults.standard.string(forKey: "translation.provider") ?? "") ?? .volcengine
@@ -338,6 +385,8 @@ final class InterpreterModel: ObservableObject {
             provider = .volcengine; sourceCode = "zh"; targetCode = "en"; subtitlesOnly = false
             listenChinese = false
             bidirectional = false
+            volcenginePairAutomatic = false
+            UserDefaults.standard.removeObject(forKey: "routing.fireExplicitFixed")
             multilingualConversation = false
             keySaved = KeychainStore.read(provider: provider) != nil
         }
@@ -498,7 +547,7 @@ final class InterpreterModel: ObservableObject {
         if !resuming {
             clearCaptions()
             captionDirection = translationTitle
-            captionTarget = multilingualConversation || bidirectional ? nil : targetCode
+            captionTarget = multilingualConversation || bidirectional || volcenginePairAutomatic ? nil : targetCode
         }
         else { source.end(); translation.end(); errorMessage = nil }
         micMuted = false
@@ -542,6 +591,8 @@ final class InterpreterModel: ObservableObject {
             do {
                 if self.provider == .bailian {
                     client = try BailianClient(host: self.bailianHost, onResponse: onResponse, onError: onError)
+                } else if self.volcenginePairAutomatic {
+                    client = VolcenginePairClient(onResponse: onResponse, onError: onError)
                 } else { client = ASTClient(onResponse: onResponse, onError: onError) }
             } catch { self.fail(error.localizedDescription); return }
             self.client = client
@@ -585,12 +636,14 @@ final class InterpreterModel: ObservableObject {
                 return
             }
             if latestSourceItem != response.captionID { latestSourceItem = response.captionID; health.sourceBegan() }
-            source.set(id: response.captionID, text: response.text, final: response.final)
+            if volcenginePairAutomatic { conversationNotice = "" }
+            source.set(id: response.captionID, text: response.text, final: response.final, direction: turnDirection(response))
             if response.final && !response.text.isEmpty { health.sourceCompleted(at: Date()) }
         case 661:
             if multilingualConversation { return }
-            translation.set(id: response.captionID, text: response.text, final: response.final)
+            translation.set(id: response.captionID, text: response.text, final: response.final, direction: turnDirection(response))
             if !response.text.isEmpty { health.translated(at: Date()); firstTranslationDelay = health.lastLatency }
+        case 662 where volcenginePairAutomatic: conversationNotice = response.text
         case 650: source.begin(); health.sourceBegan()
         case 651: source.append(response.text)
         case 652:
@@ -610,6 +663,11 @@ final class InterpreterModel: ObservableObject {
             finishReceiving()
         default: break // Includes usage, sentence boundaries, and future events.
         }
+    }
+
+    private func turnDirection(_ response: ASTResponse) -> String? {
+        guard volcenginePairAutomatic, let language = response.sourceLanguage else { return nil }
+        return language == "zh" ? "中文 → \(targetLanguage.shortName)" : "\(targetLanguage.shortName) → 中文"
     }
 
     private func enqueueConversationTurn(id: String, text: String, providerLanguage: String?) {
@@ -813,7 +871,8 @@ final class InterpreterModel: ObservableObject {
         let run = generation
         let sender = sendTask
         deadlineTask = Task { [weak self] in
-            do { try await Task.sleep(nanoseconds: 12_000_000_000) } catch { return }
+            let timeout: UInt64 = self?.volcenginePairAutomatic == true ? 50_000_000_000 : 12_000_000_000
+            do { try await Task.sleep(nanoseconds: timeout) } catch { return }
             guard let self, self.generation == run else { return }
             self.fail("服务未及时完成收尾，本次连接已关闭。已显示的字幕保留。")
         }

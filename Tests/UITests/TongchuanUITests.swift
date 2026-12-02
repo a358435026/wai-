@@ -65,29 +65,47 @@ final class TongchuanUITests: XCTestCase {
         XCTAssertTrue(target.label.contains("印地语"))
         XCTAssertTrue(app.staticTexts["outputModeHint"].waitForExistence(timeout: 5))
     }
-    func testVolcengineArabicTurnSwitchKeepsProviderAndPaysAttentionToOutputLanguage() {
+    private func selectLanguage(_ code: String, named name: String, from picker: XCUIElement, in app: XCUIApplication) {
+        waitReady(picker)
+        picker.tap()
+        let search = app.searchFields.firstMatch
+        waitReady(search)
+        search.tap()
+        search.typeText(name)
+        let language = app.buttons["language-\(code)"]
+        waitReady(language)
+        language.tap()
+    }
+    func testSelectingArabicDefaultsToTwoWayVolcengineAndAllowsChangingPartner() {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-reset-languages"]
         app.launch()
         let target = app.buttons["scenePicker"]
-        waitReady(target)
-        target.tap()
-        let search = app.searchFields.firstMatch
-        waitReady(search)
-        search.tap()
-        search.typeText("Arabic")
-        let arabic = app.buttons["language-ar"]
-        waitReady(arabic)
-        arabic.tap()
-        let turn = app.buttons["volcengineTurnDirection"]
-        waitReady(turn)
-        XCTAssertTrue(turn.label.contains("对方说阿拉伯语"))
-        turn.tap()
-        XCTAssertTrue(target.label.contains("阿拉伯语 → 中文"))
+        selectLanguage("ar", named: "Arabic", from: target, in: app)
+        let hint = app.staticTexts["pairedConversationHint"]
+        XCTAssertTrue(hint.waitForExistence(timeout: 5))
+        XCTAssertTrue(hint.label.contains("阿拉伯语时译成中文"))
+        XCTAssertTrue(hint.label.contains("中文时译成阿拉伯语"))
+        XCTAssertEqual(target.label, "中文 ↔ 阿拉伯语")
+        XCTAssertFalse(app.buttons["volcengineTurnDirection"].exists)
+        XCTAssertFalse(app.buttons["quickSwapLanguages"].exists)
         XCTAssertTrue(app.buttons["currentProvider"].label.contains("火山引擎"))
-        XCTAssertTrue(turn.label.contains("我说中文"))
-        turn.tap()
-        XCTAssertTrue(target.label.contains("中文 → 阿拉伯语"))
+        let modes = app.buttons["conversationMode"]
+        XCTAssertTrue(modes.label.contains("双向自动互译"))
+        selectLanguage("es", named: "Spanish", from: target, in: app)
+        waitReady(target)
+        XCTAssertEqual(target.label, "中文 ↔ 西班牙语")
+        modes.tap()
+        app.buttons["固定方向"].tap()
+        waitReady(app.buttons["volcengineTurnDirection"])
+        selectLanguage("ar", named: "Arabic", from: target, in: app)
+        waitReady(app.buttons["volcengineTurnDirection"])
+        XCTAssertFalse(hint.exists)
+        modes.tap()
+        app.buttons["中文 ↔ 阿拉伯语 · 火山"].tap()
+        XCTAssertTrue(hint.waitForExistence(timeout: 5))
+        XCTAssertEqual(target.label, "中文 ↔ 阿拉伯语")
+        XCTAssertFalse(app.buttons["volcengineTurnDirection"].exists)
         XCTAssertEqual(app.buttons["mainAction"].label, "开始同传")
     }
     func testListenChineseSetsAutomaticInputAndMandarinOutputWithoutConnecting() {
@@ -124,7 +142,10 @@ final class TongchuanUITests: XCTestCase {
         let direction = app.buttons["bilingualDirection"]
         XCTAssertTrue(direction.waitForExistence(timeout: 5))
         XCTAssertEqual(app.buttons["mainAction"].label, "开始同传")
-        direction.tap()
+        selectLanguage("ar", named: "Arabic", from: direction, in: app)
+        XCTAssertTrue(app.staticTexts["pairedConversationHint"].waitForExistence(timeout: 5))
+        XCTAssertEqual(app.buttons["scenePicker"].label, "中文 ↔ 阿拉伯语")
+        modes.tap()
         let multilingual = app.buttons["多语自动对话 · 百炼"]
         XCTAssertTrue(multilingual.waitForExistence(timeout: 5))
         multilingual.tap()
@@ -236,6 +257,10 @@ final class TongchuanUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = ["--ui-reset-languages"]
         app.launch()
+        let modes = app.buttons["conversationMode"]
+        waitReady(modes)
+        modes.tap()
+        app.buttons["固定方向"].tap()
         openLanguages(app)
         app.buttons["targetLanguagePicker"].tap()
         let search = app.searchFields.firstMatch

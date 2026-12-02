@@ -8,7 +8,7 @@ settings:
     SWIFT_VERSION: '5.0'
     TARGETED_DEVICE_FAMILY: '1,2'
     MARKETING_VERSION: '0.6.1'
-    CURRENT_PROJECT_VERSION: '31'
+    CURRENT_PROJECT_VERSION: '32'
 targets:
   Tongchuan:
     type: application
@@ -30,6 +30,15 @@ targets:
         INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad: UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
         CODE_SIGN_STYLE: Automatic
         'CODE_SIGN_ENTITLEMENTS[sdk=iphonesimulator*]': Tests/Simulator.entitlements
+  TongchuanSessionTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: Tests/SessionTests
+    dependencies:
+      - target: Tongchuan
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
   TongchuanUITests:
     type: bundle.ui-testing
     platform: iOS
@@ -46,4 +55,5 @@ schemes:
         Tongchuan: all
     test:
       targets:
+        - TongchuanSessionTests
         - TongchuanUITests

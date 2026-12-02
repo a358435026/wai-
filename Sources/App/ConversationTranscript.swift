@@ -19,19 +19,23 @@ struct ConversationTranscript: View {
     }
 
     private func captionRow(_ section: ConversationCaptionSection, index: Int) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        let source = index < section.source.count ? section.source[index] : nil
+        let translation = index < section.translation.count ? section.translation[index] : nil
+        let direction = source?.direction ?? translation?.direction ?? section.direction
+        return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Text(String(format: "%02d", index + 1))
                     .font(.caption2.monospacedDigit()).foregroundColor(VoiceTheme.accent)
                     .padding(5).background(VoiceTheme.soft, in: Circle())
-                Text(section.direction).font(.caption).foregroundColor(.secondary)
-            }.accessibilityHidden(true)
-            if index < section.source.count {
-                Text(section.source[index].text).font(.body).foregroundColor(.secondary)
+                    .accessibilityHidden(true)
+                Text(direction).font(.caption).foregroundColor(.secondary)
+            }
+            if let source = source {
+                Text(source.text).font(.body).foregroundColor(.secondary)
                     .textSelection(.enabled)
             }
-            if index < section.translation.count {
-                Text(section.translation[index].text)
+            if let translation = translation {
+                Text(translation.text)
                     .font(.system(size: translatedSize, weight: .medium))
                     .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
