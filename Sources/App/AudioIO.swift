@@ -19,6 +19,7 @@ final class AudioIO {
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
     private var capture: PCMInputQueue?
+    private(set) var echoCancelledCapture = false
     private var meterInstalled = false
     var onLevel: (@Sendable (Float) -> Void)?
     var onOutputLevel: (@Sendable (Float) -> Void)?
@@ -36,7 +37,7 @@ final class AudioIO {
     var onPlaybackChanged: ((Bool) -> Void)?
     var isPlaying: Bool { pendingSamples > 0 }
 
-    func start(emit: @escaping @Sendable (Data) -> Void,
+    func start(voiceProcessing: Bool, emit: @escaping @Sendable (Data) -> Void,
                failure: @escaping @Sendable (String) -> Void) throws {
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playAndRecord, mode: .default,
@@ -44,6 +45,8 @@ final class AudioIO {
         try session.setPreferredIOBufferDuration(0.02)
         try session.setActive(true)
         guard session.isInputAvailable else { throw AudioError.noInput }
+        let usesSpeaker = voiceProcessing && session.currentRoute.outputs.contains { $0.portType == .builtInSpeaker }
+        if usesSpeaker { try engine.inputNode.setVoiceProcessingEnabled(true) }
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: outputFormat)
         let reportOutput = onOutputLevel
@@ -54,15 +57,67 @@ final class AudioIO {
             reportOutput?(min(1, sqrt(energy / Float(buffer.frameLength)) * 6))
         }
         meterInstalled = true
+        // Capture and render on the same Voice Processing I/O unit so the
+        // echo canceller receives the actual loudspeaker reference.
+        if usesSpeaker {
+            let input = engine.inputNode
+            let hardware = input.outputFormat(forBus: 0)
+            guard hardware.sampleRate > 0, hardware.channelCount > 0,
+                  let mono = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000,
+                                           channels: 1, interleaved: true),
+                  let converter = AVAudioConverter(from: hardware, to: mono) else { throw AudioError.format }
+            var framer = PCMFramer()
+            let received = onInputBuffer
+            let meter = onLevel
+            input.installTap(onBus: 0, bufferSize: 1024, format: hardware) { buffer, _ in
+                let capacity = AVAudioFrameCount(ceil(Double(buffer.frameLength) * 16000 / hardware.sampleRate)) + 32
+                guard let out = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: capacity) else { return }
+                var supplied = false
+                var error: NSError?
+                let result = converter.convert(to: out, error: &error) { _, status in
+                    if supplied { status.pointee = .noDataNow; return nil }
+                    supplied = true; status.pointee = .haveData; return buffer
+                }
+                if result == .error { failure("麦克风重采样失败"); return }
+                guard out.frameLength > 0, let samples = out.int16ChannelData?[0] else { return }
+                let data = Data(bytes: samples, count: Int(out.frameLength) * 2)
+                received?(data.count)
+                meter?(PCMLevel.normalized(data))
+                framer.append(data).forEach(emit)
+            }
+            echoCancelledCapture = true
+        }
         engine.prepare()
         try engine.start()
         player.play()
+        if echoCancelledCapture { return }
         let queue = PCMInputQueue(emit: emit, meter: onLevel ?? { _ in },
                                   received: onInputBuffer ?? { _ in }, failure: failure)
         capture = queue
         try queue.start()
     }
-    func stopCapture() { capture?.stop(); capture = nil }
+    #if DEBUG
+    // Drive the same player graph as live playback without depending on the simulator microphone.
+    func startRenderTest() throws {
+        engine.attach(player)
+        engine.connect(player, to: engine.mainMixerNode, format: outputFormat)
+        try engine.enableManualRenderingMode(.offline, format: outputFormat, maximumFrameCount: 1024)
+        try engine.start()
+        player.play()
+    }
+
+    func renderTestBlock() throws -> [Float] {
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: outputFormat, frameCapacity: 1024),
+              try engine.renderOffline(1024, to: buffer) == .success,
+              let channel = buffer.floatChannelData?[0] else { throw AudioError.format }
+        return Array(UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength)))
+    }
+    #endif
+
+    func stopCapture() {
+        if echoCancelledCapture { engine.inputNode.removeTap(onBus: 0); echoCancelledCapture = false }
+        capture?.stop(); capture = nil
+    }
     func play(_ data: Data) throws {
         pendingPCM.append(data)
         let count = pendingPCM.count / 2
@@ -91,7 +146,7 @@ final class AudioIO {
     }
     func clearPlayback() {
         playbackGeneration = UUID()
-        player.stop()
+        if player.engine != nil { player.stop() }
         pendingSamples = 0; pendingPCM.removeAll()
         onPlaybackChanged?(false); onOutputLevel?(0)
     }

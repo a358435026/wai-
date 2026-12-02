@@ -8,6 +8,7 @@ struct ContentView: View {
     @State private var quickLanguagePicker: LanguageField?
     @State private var pendingQuickLanguage: String?
     @State private var confirmListening = false
+    @State private var showConversationModes = false
     @State private var sourcePickerOpen = false
     @State private var targetPickerOpen = false
     @State private var showDiagnostics = false
@@ -15,7 +16,8 @@ struct ContentView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     private var hasCaptions: Bool {
-        model.source.captions.contains { !$0.text.isEmpty } || model.translation.captions.contains { !$0.text.isEmpty }
+        !model.previousCaptionSections.isEmpty || model.source.captions.contains { !$0.text.isEmpty }
+            || model.translation.captions.contains { !$0.text.isEmpty }
     }
     var body: some View {
         VStack(spacing: 14) {
@@ -98,7 +100,27 @@ struct ContentView: View {
     }
     private var languageBar: some View {
         Group {
-            if dynamicTypeSize.isAccessibilitySize {
+            if model.bidirectional || model.volcenginePairAutomatic {
+                Button { quickLanguagePicker = .target } label: {
+                    HStack(spacing: 8) {
+                        LanguageEmblem(code: "zh", provider: .volcengine)
+                            .accessibilityHidden(true)
+                        Text("中文")
+                        Image(systemName: "arrow.left.arrow.right")
+                            .font(.subheadline).foregroundColor(.secondary)
+                        LanguageEmblem(code: model.targetCode, provider: .volcengine)
+                            .accessibilityHidden(true)
+                        Text(model.targetLanguage.shortName)
+                        Image(systemName: "chevron.down").font(.caption).foregroundColor(.secondary)
+                    }
+                    .font(.headline).frame(maxWidth: .infinity, minHeight: 48)
+                    .contentShape(Rectangle())
+                }
+                .accessibilityLabel("中文 ↔ \(model.targetLanguage.shortName)")
+                .accessibilityHint("选择对方的语言")
+                .accessibilityIdentifier(model.bidirectional ? "bilingualDirection" : "scenePicker")
+                .disabled(!canPickLanguage)
+            } else if dynamicTypeSize.isAccessibilitySize {
                 VStack(spacing: 8) {
                     HStack { sourceLanguageButton; swapLanguageButton }
                     Divider()
@@ -120,16 +142,20 @@ struct ContentView: View {
             .disabled(model.provider == .bailian || !canPickLanguage)
     }
     private var targetLanguageButton: some View {
-        Button { quickLanguagePicker = .target } label: { languageCell(title: "译为", language: model.targetLanguage) }
+        Button { quickLanguagePicker = .target } label: {
+            languageCell(title: model.multilingualConversation
+                ? (model.detectedReplyCode == nil ? "默认回复语言" : "中文回复跟随") : "译为",
+                language: model.multilingualConversation ? model.replyLanguage : model.targetLanguage)
+        }
             .accessibilityLabel(model.translationTitle).accessibilityIdentifier("scenePicker")
             .disabled(!canPickLanguage)
     }
     private var swapLanguageButton: some View {
-        Button { model.swapLanguages() } label: {
+        Button { model.switchVolcengineDirection() } label: {
             Image(systemName: "arrow.left.arrow.right").font(.body.weight(.medium))
                 .frame(minWidth: 44, minHeight: 44).padding(4)
                 .background(VoiceTheme.soft, in: RoundedRectangle(cornerRadius: 12))
-        }.disabled(!model.canSwap || model.active).accessibilityLabel(model.provider == .bailian ? "自动识别源语言，无需交换" : "交换翻译方向")
+        }.disabled(!model.canSwitchVolcengineDirection).accessibilityLabel(model.provider == .bailian ? "自动识别源语言，无需交换" : "交换翻译方向")
             .accessibilityIdentifier("quickSwapLanguages")
     }
     private var canPickLanguage: Bool {
@@ -153,10 +179,10 @@ struct ContentView: View {
         let selected = field == .source ? model.sourceCode : model.targetCode
         let choices = field == .source ? ASTLanguages.sources : model.availableTargets
         return NavigationView {
-            LanguageSelectionView(title: field == .source ? "说话语言" : "目标语言",
-                options: choices, selected: selected, showSpeechSupport: field == .target,
+            LanguageSelectionView(title: field == .source ? "说话语言" : targetPickerTitle,
+                options: choices, selected: selected, showSpeechSupport: field == .target && !model.multilingualConversation,
                 provider: model.provider) { code in
-                    if code == selected && !model.bidirectional { quickLanguagePicker = nil; return }
+                    if code == selected { quickLanguagePicker = nil; return }
                     if model.active { pendingQuickLanguage = code }
                     else { applyQuickLanguage(field, code: code) }
                 }
@@ -181,11 +207,22 @@ struct ContentView: View {
         pendingQuickLanguage = nil
         quickLanguagePicker = nil
     }
+    private var targetPickerTitle: String {
+        model.bidirectional || model.volcenginePairAutomatic ? "对方的语言" : "目标语言"
+    }
+    private var conversationModeTitle: String {
+        if model.bidirectional { return "中英自动互译" }
+        if model.volcenginePairAutomatic { return "双向自动互译" }
+        if model.multilingualConversation { return "多语自动对话" }
+        if model.listenChinese { return "听外语译中文" }
+        return "固定方向"
+    }
     private var sessionNotes: some View {
         VStack(spacing: 8) {
             if model.phase == .connecting || model.phase == .finishing { ProgressView() }
             if model.localTest { Text("本机麦克风测试 · 不联网") }
             if !model.switchNotice.isEmpty { Text(model.switchNotice).accessibilityIdentifier("switchNotice") }
+            if !model.conversationNotice.isEmpty { Text(model.conversationNotice) }
             if let delay = model.firstTranslationDelay { Text(String(format: "原文完成至首译 %.1f 秒", delay)) }
             if model.micMuted && model.active { Text("麦克风已静音，会话仍可能计费") }
             if model.readsChineseOnFinish && !model.localTest {
@@ -203,13 +240,59 @@ struct ContentView: View {
         }.font(.caption).foregroundColor(.secondary).multilineTextAlignment(.center)
     }
     private var listeningControls: some View {
-        HStack {
-            if model.listenChinese {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Button { showConversationModes = true } label: {
+                    HStack {
+                        Label(conversationModeTitle, systemImage: "arrow.left.arrow.right")
+                        Spacer()
+                        Image(systemName: "chevron.down").font(.caption)
+                    }
+                    .padding(.horizontal, 10).frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .background(VoiceTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                .disabled(model.active)
+                .accessibilityLabel("对话模式：\(conversationModeTitle)")
+                .accessibilityIdentifier("conversationMode")
+                .confirmationDialog("对话模式", isPresented: $showConversationModes, titleVisibility: .visible) {
+                    if let partner = model.selectedVolcenginePartner, partner.id != "en" {
+                        Button("中文 ↔ \(partner.shortName) · 火山") { model.selectVolcenginePairConversation() }
+                    } else {
+                        Button("双向自动互译 · 火山") { model.selectVolcenginePairConversation() }
+                    }
+                    Button("中英自动互译 · 火山") { model.selectBidirectional() }
+                    Button("多语自动对话 · 百炼") { model.selectMultilingualConversation() }
+                    Button("固定方向") { model.selectFixedDirection() }
+                    Button("取消", role: .cancel) {}
+                }
+            }
+            if model.bidirectional {
+                Text("说中文译成英语，说英语译成中文。轻点上方语言可更换对话语种。")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if model.volcenginePairAutomatic {
+                Text("对方说\(model.targetLanguage.shortName)时译成中文，你说中文时译成\(model.targetLanguage.shortName)。")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("pairedConversationHint")
+            } else if model.multilingualConversation {
+                Text("外语译成中文。中文回复跟随最近识别的外语，识别前使用默认语言。")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if model.listenChinese {
+              HStack {
                 Button("回到说中文") { model.exitChineseListening() }.disabled(model.active)
                 Spacer()
                 Toggle("听完再播", isOn: $model.deferChineseSpeech)
                     .fixedSize().disabled(model.active || model.subtitlesOnly)
                     .accessibilityIdentifier("deferChineseSpeech")
+              }
+            } else if let other = model.volcengineOtherLanguage {
+                Button { model.switchVolcengineDirection() } label: {
+                    Label(model.targetCode == "zh" ? "我说中文 → \(other.shortName)" : "对方说\(other.shortName) → 中文",
+                          systemImage: model.targetCode == "zh" ? "mic" : "ear")
+                }
+                .disabled(!model.canSwitchVolcengineDirection)
+                .accessibilityIdentifier("volcengineTurnDirection")
             } else {
                 Button {
                     if model.active { confirmListening = true }
@@ -217,11 +300,11 @@ struct ContentView: View {
                 } label: {
                     Label("听外语 → 中文", systemImage: "ear")
                 }.disabled(!canPickLanguage).accessibilityIdentifier("listenChinese")
-                Spacer()
             }
         }.font(.subheadline).padding(.horizontal, 24)
     }
     private var statusTitle: String {
+        if model.switchingVolcengineDirection { return model.status }
         if model.playing { return "正在播报 · 点击打断" }
         if model.localTest && model.phase == .live { return "对着手机说话，观察声音变化" }
         if model.phase == .live { return model.micMuted ? "麦克风已静音" : "正在聆听" }
@@ -254,7 +337,7 @@ struct ContentView: View {
             }
             Button { model.showSettings = true } label: {
                 HStack(spacing: 5) {
-                    Text(dynamicTypeSize.isAccessibilitySize ? model.provider.title : "\(model.provider.title) · \(model.provider == .bailian ? "自动识别源语言" : "固定翻译方向")")
+                    Text(dynamicTypeSize.isAccessibilitySize ? model.provider.title : "\(model.provider.title) · \(model.bidirectional || model.volcenginePairAutomatic || model.multilingualConversation ? "自动对话" : model.provider == .bailian ? "自动识别源语言" : "固定翻译方向")")
                     Image(systemName: "chevron.right").font(.caption2)
                 }.font(.caption).foregroundColor(.secondary).frame(minHeight: 36)
             }.disabled(model.active).accessibilityIdentifier("currentProvider")
@@ -303,6 +386,8 @@ struct ContentView: View {
                 Section("翻译语言") {
                     if model.provider == .bailian {
                         HStack { Text("源语言"); Spacer(); Text("自动识别（60语种）").foregroundColor(.secondary) }
+                    } else if model.bidirectional || model.volcenginePairAutomatic {
+                        HStack { Text("我的语言"); Spacer(); Text("中文（普通话）").foregroundColor(.secondary) }
                     } else {
                     NavigationLink(isActive: $sourcePickerOpen) {
                         LanguageSelectionView(title: "源语言", options: ASTLanguages.sources,
@@ -314,25 +399,28 @@ struct ContentView: View {
                     }.accessibilityIdentifier("sourceLanguagePicker")
                     }
                     NavigationLink(isActive: $targetPickerOpen) {
-                        LanguageSelectionView(title: "目标语言", options: model.availableTargets,
-                            selected: model.targetCode, showSpeechSupport: true, provider: model.provider) { code in
+                        LanguageSelectionView(title: targetPickerTitle, options: model.availableTargets,
+                            selected: model.targetCode, showSpeechSupport: !model.multilingualConversation, provider: model.provider) { code in
                                 model.selectTarget(code); targetPickerOpen = false
                             }
                     } label: {
-                        HStack { Text("目标语言"); Spacer(); Text(model.targetLanguage.name).foregroundColor(.secondary) }
+                        HStack { Text(targetPickerTitle); Spacer(); Text(model.targetLanguage.name).foregroundColor(.secondary) }
                     }.accessibilityIdentifier("targetLanguagePicker")
-                    if model.provider == .volcengine {
+                    if model.provider == .volcengine && !model.bidirectional && !model.volcenginePairAutomatic {
                     Button { model.swapLanguages() } label: {
                         Label("交换源语言与目标语言", systemImage: "arrow.up.arrow.down")
                     }.disabled(!model.canSwap).accessibilityIdentifier("swapLanguages")
                     }
-                    Text(model.provider == .bailian ? "百炼自动识别源语言。60种译入语言中29种可播报；其余自动仅字幕。" : "当前接口要求至少一端为中文或英语。方言仅作为输入；中英混合识别只能译成中文或英语。")
+                    Text(languageSettingsHint)
                         .font(.footnote).foregroundColor(.secondary)
                 }
                 Section("输出方式") {
                     Toggle("仅字幕，不生成译音", isOn: $model.subtitlesOnly)
                         .accessibilityIdentifier("subtitlesOnly")
-                    if !model.targetLanguage.defaultSpeech && !model.bidirectional {
+                    if model.multilingualConversation {
+                        Text("优先使用百炼云端音色，云端音色不可用时使用 iPhone 声音。云端合成单独计费。")
+                            .font(.footnote).foregroundColor(.secondary)
+                    } else if !model.targetLanguage.defaultSpeech && !model.bidirectional {
                         Text("本版\(model.targetLanguage.name)暂仅提供字幕，已自动采用不生成译音的模式。")
                             .font(.footnote).foregroundColor(.secondary)
                     } else {
@@ -354,11 +442,7 @@ struct ContentView: View {
                         Label("英语译为中文", systemImage: "person.2")
                     }
                     Button { model.selectBidirectional() } label: {
-                        Label("中英免切换互译（测试）", systemImage: "arrow.triangle.2.circlepath")
-                    }
-                    if model.bidirectional {
-                        Text("中英自动互译仍在测试，若服务报错，请选择明确的源语言和目标语言。")
-                            .font(.footnote).foregroundColor(.secondary)
+                        Label("中英自动互译", systemImage: "arrow.triangle.2.circlepath")
                     }
                 }
                 }
@@ -367,6 +451,12 @@ struct ContentView: View {
             }.navigationTitle("语言与输出").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .navigationBarTrailing) { Button("完成") { showScenes = false } } }
         }.navigationViewStyle(.stack)
+    }
+    private var languageSettingsHint: String {
+        if model.provider == .bailian { return "百炼自动识别源语言。60种译入语言中29种可播报；其余自动仅字幕。" }
+        if model.volcenginePairAutomatic { return "双方轮流讲话即可。系统逐句判断方向，反向重译会多等片刻，也可能额外消耗火山额度。" }
+        if model.bidirectional { return "双方可以轮流说中文和英语。选择对方的语言可更换对话语种。" }
+        return "当前接口要求至少一端为中文或英语。方言仅作为输入；中英混合识别只能译成中文或英语。"
     }
     private var diagnostics: some View {
         NavigationView {
@@ -389,7 +479,7 @@ struct ContentView: View {
                     LabeledContentCompat("翻译方向", model.translationTitle)
                     LabeledContentCompat("服务模式", model.producesSpeech ? "字幕与译音 S2S" : "仅字幕 S2T")
                     LabeledContentCompat("麦克风权限", model.microphonePermission)
-                    LabeledContentCompat("录音方式", "原生 PCM 录音队列")
+                    LabeledContentCompat("录音方式", model.captureMethod)
                     LabeledContentCompat("输入设备", model.inputDevice)
                     LabeledContentCompat("录音回调次数", String(model.inputBuffers))
                     LabeledContentCompat("收到麦克风字节", String(model.inputBytes))
