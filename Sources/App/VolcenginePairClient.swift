@@ -44,7 +44,7 @@ final class VolcenginePairClient: TranslationClient {
         var audio: [Data] = []
         var audioBytes = 0
         init(_ configuration: ASTConfiguration) { self.configuration = configuration }
-        func close() {
+        @MainActor func close() {
             timeout?.cancel(); task?.cancel(); sender?.cancel()
             client?.disconnect(); client = nil
         }
