@@ -37,7 +37,7 @@ final class AudioIO {
     var onPlaybackChanged: ((Bool) -> Void)?
     var isPlaying: Bool { pendingSamples > 0 }
 
-    func start(emit: @escaping @Sendable (Data) -> Void,
+    func start(voiceProcessing: Bool, emit: @escaping @Sendable (Data) -> Void,
                failure: @escaping @Sendable (String) -> Void) throws {
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playAndRecord, mode: .default,
@@ -45,7 +45,7 @@ final class AudioIO {
         try session.setPreferredIOBufferDuration(0.02)
         try session.setActive(true)
         guard session.isInputAvailable else { throw AudioError.noInput }
-        let usesSpeaker = session.currentRoute.outputs.contains { $0.portType == .builtInSpeaker }
+        let usesSpeaker = voiceProcessing && session.currentRoute.outputs.contains { $0.portType == .builtInSpeaker }
         if usesSpeaker { try engine.inputNode.setVoiceProcessingEnabled(true) }
         engine.attach(player)
         engine.connect(player, to: engine.mainMixerNode, format: outputFormat)
@@ -146,7 +146,7 @@ final class AudioIO {
     }
     func clearPlayback() {
         playbackGeneration = UUID()
-        player.stop()
+        if player.engine != nil { player.stop() }
         pendingSamples = 0; pendingPCM.removeAll()
         onPlaybackChanged?(false); onOutputLevel?(0)
     }

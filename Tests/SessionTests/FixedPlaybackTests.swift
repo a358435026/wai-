@@ -3,6 +3,13 @@ import XCTest
 
 final class FixedPlaybackTests: XCTestCase {
     @MainActor
+    func testCaptureRecoveryOrder() {
+        XCTAssertEqual(InterpreterModel.captureOrder(speaker: true, modern: false), [false, true])
+        XCTAssertEqual(InterpreterModel.captureOrder(speaker: true, modern: true), [true, false])
+        XCTAssertEqual(InterpreterModel.captureOrder(speaker: false, modern: false), [false, true])
+    }
+
+    @MainActor
     func testThreeFixedOutputsRenderInOrderBeforeSessionEnds() throws {
         let output = AudioIO()
         try output.startRenderTest()

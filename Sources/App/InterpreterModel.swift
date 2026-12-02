@@ -490,20 +490,13 @@ final class InterpreterModel: ObservableObject {
             }
             guard self.generation == run else { return }
             guard allowed else { self.fail("麦克风权限被拒绝。请在 iPhone 设置中允许随声同传使用麦克风。"); return }
-            self.prepareAudio()
-            guard self.generation == run else { return }
-            for _ in 0..<60 {
-                if self.capturedPackets > 0 { break }
-                do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return }
-                guard self.generation == run else { return }
-            }
-            guard self.capturedPackets > 0 else { self.fail(self.captureFailureDescription); return }
+            guard await self.startVerifiedCapture(run: run) else { return }
             self.phase = .live; self.status = "本机收音测试中 · 不联网"
             UIApplication.shared.isIdleTimerDisabled = true
         }
     }
     private var captureFailureDescription: String {
-        "麦克风\(microphonePermission)，但录音队列\(inputBuffers == 0 ? "没有返回缓冲" : "没有产生有效 PCM 包")。输入：\(inputDevice)；回调 \(inputBuffers) 次，\(inputBytes) 字节。请打开连接诊断查看。"
+        "麦克风\(microphonePermission)，但\(captureMethod)\(inputBuffers == 0 ? "没有返回缓冲" : "没有产生有效 PCM 包")。输入：\(inputDevice)；回调 \(inputBuffers) 次，\(inputBytes) 字节。请打开连接诊断查看。"
     }
     private func resetAudioStats() {
         capturedPackets = 0; sentPackets = 0; receivedAudioBytes = 0
@@ -566,17 +559,7 @@ final class InterpreterModel: ObservableObject {
             guard self.generation == run && !Task.isCancelled else { return }
             guard allowed else { self.fail("麦克风权限未开启。请在 iPhone 设置中允许随声同传使用麦克风。"); return }
             self.status = "正在准备麦克风"
-            self.prepareAudio()
-            guard self.generation == run else { return }
-            // Warm up voice processing before asking the server to wait for packets.
-            for _ in 0..<60 {
-                if self.capturedPackets > 0 { break }
-                do { try await Task.sleep(nanoseconds: 100_000_000) } catch { return }
-                guard self.generation == run else { return }
-            }
-            guard self.capturedPackets > 0 else {
-                self.fail(self.captureFailureDescription); return
-            }
+            guard await self.startVerifiedCapture(run: run) else { return }
             self.status = "正在连接\(self.provider.title)"
             self.connectionStarted = Date()
             let onResponse: (ASTResponse) -> Void = { [weak self] response in
@@ -785,7 +768,44 @@ final class InterpreterModel: ObservableObject {
         return true
     }
 
-    private func prepareAudio() {
+    @Published private(set) var captureMethod = "尚未启动"
+    private var captureAttempt = UUID()
+    private var captureStartupError: String?
+
+    private func startVerifiedCapture(run: UUID) async -> Bool {
+        let speaker = AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .builtInSpeaker }
+        let modern = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 16
+        for voice in Self.captureOrder(speaker: speaker, modern: modern) {
+            guard generation == run, !Task.isCancelled else { return false }
+            capturedPackets = 0; inputBuffers = 0; inputBytes = 0; captureStartupError = nil
+            captureMethod = voice ? "系统回声消除收音" : "原生 PCM 录音队列"
+            do {
+                try prepareAudio(voiceProcessing: voice)
+                for _ in 0..<30 {
+                    if captureStartupError != nil { break }
+                    if capturedPackets > 0 { return true }
+                    try await Task.sleep(nanoseconds: 100_000_000)
+                    guard generation == run else { return false }
+                }
+            } catch {
+                guard generation == run, !Task.isCancelled else { return false }
+                captureStartupError = error.localizedDescription
+            }
+            captureAttempt = UUID()
+            streamContinuation?.finish(); sendTask?.cancel(); captureWatchdog?.cancel()
+            audio?.shutdown(); audio = nil
+            status = "正在恢复麦克风收音"
+        }
+        fail(captureStartupError ?? captureFailureDescription)
+        return false
+    }
+
+    static func captureOrder(speaker: Bool, modern: Bool) -> [Bool] {
+        speaker ? (modern ? [true, false] : [false, true]) : [false, true]
+    }
+
+    private func prepareAudio(voiceProcessing: Bool) throws {
+        let attempt = UUID(); captureAttempt = attempt
         let run = generation
         let stream = AsyncStream<Data>(bufferingPolicy: .bufferingOldest(16)) { self.streamContinuation = $0 }
         let continuation = streamContinuation!
@@ -801,42 +821,43 @@ final class InterpreterModel: ObservableObject {
         }
         audio.onLevel = { [weak self] value in
             Task { @MainActor in
-                guard let self, self.generation == run else { return }
+                guard let self, self.generation == run, self.captureAttempt == attempt else { return }
                 self.inputLevel = self.micMuted ? 0 : max(value, self.inputLevel * 0.55)
             }
         }
         audio.onOutputLevel = { [weak self] value in
             Task { @MainActor in
-                guard let self, self.generation == run else { return }
+                guard let self, self.generation == run, self.captureAttempt == attempt else { return }
                 self.outputLevel = self.playing ? max(value, self.outputLevel * 0.65) : 0
             }
         }
         audio.onInputBuffer = { [weak self] bytes in
             Task { @MainActor in
-                guard let self, self.generation == run else { return }
+                guard let self, self.generation == run, self.captureAttempt == attempt else { return }
                 self.inputBuffers += 1; self.inputBytes += bytes
             }
         }
         do {
-            try audio.start(emit: { [weak self] data in
+            try audio.start(voiceProcessing: voiceProcessing, emit: { [weak self] data in
                 if case .dropped = continuation.yield(data) {
                     Task { @MainActor in
-                        guard let self, self.generation == run else { return }
+                        guard let self, self.generation == run, self.captureAttempt == attempt else { return }
                         self.serviceFailed("网络发送积压，已停止旧连接以避免延迟累积。")
                     }
                 }
             }, failure: { [weak self] message in
                 Task { @MainActor in
-                    guard let self, self.generation == run else { return }
-                    self.fail(message)
+                    guard let self, self.generation == run, self.captureAttempt == attempt else { return }
+                    if self.phase == .connecting { self.captureStartupError = message } else { self.fail(message) }
                 }
             })
+            captureMethod = audio.echoCancelledCapture ? "系统回声消除收音" : "原生 PCM 录音队列"
             route = audio.routeName
             inputDevice = audio.inputName.isEmpty ? "系统未提供输入路由" : audio.inputName
             sendTask = Task { [weak self] in
                 do {
                     for await data in stream {
-                        guard let self, self.generation == run, !Task.isCancelled else { break }
+                        guard let self, self.generation == run, self.captureAttempt == attempt, !Task.isCancelled else { break }
                         self.capturedPackets += 1
                         self.lastCapture = Date()
                         guard self.phase == .live || self.phase == .finishing, let client = self.client else { continue }
@@ -853,14 +874,14 @@ final class InterpreterModel: ObservableObject {
                         self.sentPackets += 1
                     }
                 } catch {
-                    guard let self, self.generation == run, !Task.isCancelled else { return }
+                    guard let self, self.generation == run, self.captureAttempt == attempt, !Task.isCancelled else { return }
                     self.serviceFailed(self.describe(error))
                 }
             }
             captureWatchdog = Task { [weak self] in
                 while !Task.isCancelled {
                     do { try await Task.sleep(nanoseconds: 1_000_000_000) } catch { return }
-                    guard let self, self.generation == run else { return }
+                    guard let self, self.generation == run, self.captureAttempt == attempt else { return }
                     if self.phase == .live && !self.localTest && self.eligibleBackup != nil && self.health.stalled(at: Date(), suspended: self.micMuted || self.capturePausedForSpeaker || self.playing) {
                         self.serviceFailed("完整原文已返回，但等待译文超过10秒。"); return
                     }
@@ -869,7 +890,7 @@ final class InterpreterModel: ObservableObject {
                     }
                 }
             }
-        } catch { fail(error.localizedDescription) }
+        } catch { throw error }
     }
 
     func stop() {

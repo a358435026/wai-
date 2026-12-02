@@ -479,7 +479,7 @@ struct ContentView: View {
                     LabeledContentCompat("翻译方向", model.translationTitle)
                     LabeledContentCompat("服务模式", model.producesSpeech ? "字幕与译音 S2S" : "仅字幕 S2T")
                     LabeledContentCompat("麦克风权限", model.microphonePermission)
-                    LabeledContentCompat("录音方式", "原生 PCM 录音队列")
+                    LabeledContentCompat("录音方式", model.captureMethod)
                     LabeledContentCompat("输入设备", model.inputDevice)
                     LabeledContentCompat("录音回调次数", String(model.inputBuffers))
                     LabeledContentCompat("收到麦克风字节", String(model.inputBytes))
