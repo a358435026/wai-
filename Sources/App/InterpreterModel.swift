@@ -606,6 +606,18 @@ final class InterpreterModel: ObservableObject {
         }
     }
 
+    #if DEBUG
+    func attachFixedPlaybackForTest(_ output: AudioIO) {
+        provider = .volcengine
+        sourceCode = "zh"; targetCode = "ar"
+        multilingualConversation = false; volcenginePairAutomatic = false; bidirectional = false
+        listenChinese = false; subtitlesOnly = false
+        audio = output; phase = .live
+    }
+
+    func replayProviderEventForTest(_ response: ASTResponse) { receive(response) }
+    #endif
+
     private func receive(_ response: ASTResponse) {
         if ![0, 21000, 20000000].contains(response.statusCode) || response.event == 153 {
             serviceFailed("\(provider.title)服务错误 \(response.statusCode)：\(response.message.isEmpty ? "请检查服务权限、余额和语言配置。" : response.message)")

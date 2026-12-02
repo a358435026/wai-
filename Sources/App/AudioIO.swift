@@ -96,6 +96,24 @@ final class AudioIO {
         capture = queue
         try queue.start()
     }
+    #if DEBUG
+    // Drive the same player graph as live playback without depending on the simulator microphone.
+    func startRenderTest() throws {
+        engine.attach(player)
+        engine.connect(player, to: engine.mainMixerNode, format: outputFormat)
+        try engine.enableManualRenderingMode(.offline, format: outputFormat, maximumFrameCount: 1024)
+        try engine.start()
+        player.play()
+    }
+
+    func renderTestBlock() throws -> [Float] {
+        guard let buffer = AVAudioPCMBuffer(pcmFormat: outputFormat, frameCapacity: 1024),
+              try engine.renderOffline(1024, to: buffer) == .success,
+              let channel = buffer.floatChannelData?[0] else { throw AudioError.format }
+        return Array(UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength)))
+    }
+    #endif
+
     func stopCapture() {
         if echoCancelledCapture { engine.inputNode.removeTap(onBus: 0); echoCancelledCapture = false }
         capture?.stop(); capture = nil
