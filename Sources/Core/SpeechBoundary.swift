@@ -37,6 +37,12 @@ enum SubtitleCompletion {
         guard !partial.isEmpty else { return final }
         if partial.hasSuffix(final) || partial.hasPrefix(final) { return partial }
         if final.hasPrefix(partial) { return final }
+        // A full sentence may revise a provisional recognition (model names,
+        // quantities). A short suffix alone is not a replacement sentence.
+        let common = partial.commonPrefix(with: final).count
+        if common >= 2, common * 2 >= partial.count, common * 2 >= final.count {
+            return final
+        }
         // A final event may repeat the end of a delta or contain just the tail.
         let limit = min(partial.count, final.count)
         for n in stride(from: min(limit, 64), through: 1, by: -1) {

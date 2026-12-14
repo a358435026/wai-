@@ -34,6 +34,11 @@ final class SpeechBoundaryTests: XCTestCase {
         }
     }
 
+    func testFinalRevisionReplacesProvisionalWord() {
+        XCTAssertEqual(SubtitleCompletion.merge("电动三轮扯", final: "电动三轮车。"), "电动三轮车。")
+        XCTAssertEqual(SubtitleCompletion.merge("Order 300", final: "Order 350"), "Order 350")
+    }
+
     func testFinalTextCanBeCompleteRepeatedOrTrailing() {
         var lane = CaptionLane()
         lane.begin()

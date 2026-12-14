@@ -67,10 +67,11 @@ struct ContentView: View {
                                 .frame(width: 3, height: 4 + CGFloat(model.inputLevel) * CGFloat(18 - abs(i - 3) * 4))
                         }
                     }.frame(height: 24).accessibilityHidden(true)
-                } else if model.playing { Image(systemName: "stop.circle") }
+                } else if model.playing { Image(systemName: "stop.circle").accessibilityHidden(true) }
             }.frame(minHeight: model.playing ? 44 : 30).contentShape(Rectangle())
         }
         .buttonStyle(.plain).disabled(!model.playing)
+        .accessibilityLabel(statusTitle)
         .accessibilityIdentifier("voiceStatus").padding(.horizontal, 24)
     }
 
@@ -359,7 +360,7 @@ struct ContentView: View {
     private var statusTitle: String {
         if model.switchingVolcengineDirection { return model.status }
         if model.playing && model.capturePausedForSpeaker { return "外放中，收音暂停 · 点此打断" }
-        if model.playing { return "正在播报 · 点此打断" }
+        if model.playing { return "正在播报 · 点击打断" }
         if model.capturePausedForSpeaker && model.phase == .live { return "正在恢复收音" }
         if model.localTest && model.phase == .live { return "对着手机说话，观察声音变化" }
         if model.phase == .live { return model.micMuted ? "麦克风已静音" : "正在聆听" }
