@@ -519,6 +519,24 @@ struct ContentView: View {
         if model.bidirectional { return "双方可以轮流说中文和英语。选择对方的语言可更换对话语种。" }
         return "当前接口要求至少一端为中文或英语。方言仅作为输入；中英混合识别只能译成中文或英语。"
     }
+    @ViewBuilder
+    private var pairPlaybackStats: some View {
+        if let ms = model.pairDiagnostics.uploadQueueMS {
+            LabeledContentCompat("本轮上传前等待", "\(ms) ms")
+        }
+        if let ms = model.pairDiagnostics.subtitleToAudioMS {
+            LabeledContentCompat("字幕后等译音", "\(ms) ms")
+        }
+        if let ms = model.pairDiagnostics.readyToPlayerMS {
+            LabeledContentCompat("译音就绪后等送播", "\(ms) ms")
+        }
+        if let ms = model.playbackQueuedMS {
+            LabeledContentCompat("前面排队的译音", "约 \(ms) ms")
+        }
+        Text("上传前等待含排队、建连和换向。最近一句按字幕确认、收到译音和交给播放器分段计时。语音先到时，字幕后等待为 0。未测量扬声器实际出声时间。")
+            .font(.footnote).foregroundStyle(.secondary)
+    }
+
     private var diagnostics: some View {
         NavigationView {
             Form {
@@ -539,11 +557,9 @@ struct ContentView: View {
                         LabeledContentCompat("提前交付译音", String(model.pairDiagnostics.earlyVoices))
                         LabeledContentCompat("沿用连接次数", String(model.pairDiagnostics.reused))
                         LabeledContentCompat("反向重传次数", String(model.pairDiagnostics.reversals))
-                        if let ms = model.pairDiagnostics.lastPacketDelayMS {
-                            LabeledContentCompat("末次人声至首包", "\(ms) ms")
-                        }
-                        Text("首包指最近一轮的首段译音交给播放模块。边说边译时，从此前最后一个有声包计时，不含扬声器实际出声时间。")
-                            .font(.footnote).foregroundStyle(.secondary)
+                        LabeledContentCompat("跳过会话收尾等待", String(model.pairDiagnostics.drainedHandoffs))
+                        LabeledContentCompat("外放等待达上限", String(model.pairDiagnostics.speakerDeadlines))
+                        if model.producesSpeech { pairPlaybackStats }
                     }
                     if !model.volcenginePairAutomatic, let delay = model.firstTranslationDelay {
                         LabeledContentCompat("原文完成至首条译文", String(format: "%.2f 秒", delay))

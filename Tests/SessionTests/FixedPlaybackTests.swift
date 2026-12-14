@@ -16,10 +16,18 @@ final class FixedPlaybackTests: XCTestCase {
     }
 
     @MainActor
-    func testCaptureRecoveryOrder() {
-        XCTAssertEqual(InterpreterModel.captureOrder(speaker: true, modern: false), [false, true])
-        XCTAssertEqual(InterpreterModel.captureOrder(speaker: true, modern: true), [true, false])
-        XCTAssertEqual(InterpreterModel.captureOrder(speaker: false, modern: false), [false, true])
+    func testCaptureRecoveryOrder() throws {
+        let suite = "CapturePreference-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        func order() -> [Bool] {
+            InterpreterModel.captureOrder(preferEchoCancellation: InterpreterModel.prefersEchoCancellation(in: defaults))
+        }
+        XCTAssertEqual(order(), [true, false])
+        defaults.set(false, forKey: "capture.preferAEC")
+        XCTAssertEqual(order(), [false, true])
+        defaults.set(true, forKey: "capture.preferAEC")
+        XCTAssertEqual(order(), [true, false])
     }
 
     @MainActor

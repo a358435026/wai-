@@ -303,6 +303,119 @@ final class VolcenginePairClientTests: XCTestCase {
     }
 
     @MainActor
+    func testRawSpeakerNoiseCannotHoldJapaneseOrMalayForWholeTurn() async throws {
+        for (partner, text) in [("ja", "これは何だ？"), ("ms", "Apa khabar?")] {
+            let service = ReplayService()
+            let client = try await livePair(service, partner: partner)
+            defer { client.disconnect() }
+            var stats = VolcenginePairClient.Diagnostics()
+            client.onDiagnostics = { stats = $0 }
+            client.requiresQuietSpeaker = { true }
+            let socket = try XCTUnwrap(service.sessions.first)
+            socket.receive(ASTResponse(event: 652, text: "这是什么？", sourceLanguage: "zh"))
+            let start = ProcessInfo.processInfo.systemUptime
+            socket.receive(ASTResponse(event: 655, text: text))
+            socket.receive(ASTResponse(event: 351))
+            XCTAssertTrue(service.played.isEmpty)
+            // A steady fan at about -48 dBFS keeps the old 240ms quiet
+            // detector above its threshold. Supply no silent frames at all.
+            let noise = Data(repeating: 1, count: PCMFramer.frameBytes)
+            XCTAssertTrue(SpeechBoundary.startsSpeech(PCMLevel.normalized(noise)))
+            for _ in 0..<6 {
+                try await client.sendAudio(noise)
+                try await Task.sleep(nanoseconds: 80_000_000)
+            }
+            try await waitUntil { !service.played.isEmpty }
+            let elapsed = ProcessInfo.processInfo.systemUptime - start
+            XCTAssertLessThan(elapsed, 1.5, "A background noise packet rearmed the wait")
+            XCTAssertFalse(socket.receivedFinish)
+            XCTAssertEqual(stats.speakerDeadlines, 1)
+            XCTAssertEqual(stats.subtitleToAudioMS, 0)
+            XCTAssertGreaterThanOrEqual(try XCTUnwrap(stats.readyToPlayerMS), 300)
+            let expected = Data(SpokenTurn.mandarin.translatedAudio.prefix(2))
+            XCTAssertEqual(service.played, expected)
+            try await client.finish()
+            try await waitUntil { socket.receivedFinish }
+            socket.receive(ASTResponse(event: 152))
+            XCTAssertEqual(service.played, expected)
+        }
+    }
+
+    @MainActor
+    func testSpeakerDeadlineCannotAuthoriseUnverifiedOrRetiredAudio() async throws {
+        let service = ReplayService()
+        let client = try await livePair(service)
+        client.requiresQuietSpeaker = { true }
+        let socket = try XCTUnwrap(service.sessions.first)
+        socket.receive(ASTResponse(event: 652, text: "明天送达。", sourceLanguage: "zh"))
+        try await Task.sleep(nanoseconds: 420_000_000)
+        XCTAssertTrue(service.played.isEmpty)
+        socket.receive(ASTResponse(event: 655, text: "التسليم غدا"))
+        client.disconnect()
+        try await Task.sleep(nanoseconds: 420_000_000)
+        XCTAssertTrue(service.played.isEmpty)
+    }
+
+    @MainActor
+    func testLatePartialAfterFinishReversesWithoutWaitingForSessionEnd() async throws {
+        let service = ReplayService()
+        let client = try await livePair(service)
+        defer { client.disconnect() }
+        let old = try XCTUnwrap(service.sessions.first)
+        try await client.finish()
+        try await waitUntil { old.receivedFinish }
+        old.receive(ASTResponse(event: 651, text: "كم سعر"))
+        try await waitUntil { service.sessions.last?.configuration?.source == "ar" }
+        old.receive(ASTResponse(event: 352, audio: Data([0xee, 0xef])))
+        old.receive(ASTResponse(event: 152))
+        XCTAssertEqual(service.sessions.count, 2)
+        XCTAssertTrue(service.played.isEmpty)
+    }
+
+    @MainActor
+    func testMissingVoiceStartRequiresVerifiedTextAndVoiceEnd() async throws {
+        let service = ReplayService()
+        let client = try await livePair(service, partner: "ja")
+        defer { client.disconnect() }
+        let socket = try XCTUnwrap(service.sessions.first)
+        socket.receive(ASTResponse(event: 652, text: "这是什么？", sourceLanguage: "zh"))
+        socket.receive(ASTResponse(event: 655, text: "これは何だ？"))
+        socket.receive(ASTResponse(event: 351))
+        let first = service.played
+        XCTAssertFalse(first.isEmpty)
+        let second = Data([13, 14])
+        socket.receive(ASTResponse(event: 352, audio: second))
+        socket.receive(ASTResponse(event: 652, text: "你好。", sourceLanguage: "zh"))
+        socket.receive(ASTResponse(event: 655, text: "こんにちは。"))
+        XCTAssertEqual(service.played, first)
+        socket.receive(ASTResponse(event: 351))
+        XCTAssertEqual(service.played, first + second)
+        XCTAssertFalse(socket.receivedFinish)
+    }
+
+    @MainActor
+    func testVerifiedAudioEndUnblocksQueuedTurnBeforeLateClose() async throws {
+        let service = ReplayService()
+        let client = try await livePair(service)
+        defer { client.disconnect() }
+        let socket = try XCTUnwrap(service.sessions.first)
+        for _ in 0..<8 { try await client.sendAudio(Data(repeating: 0, count: PCMFramer.frameBytes)) }
+        try await waitUntil { socket.receivedFinish }
+        try await client.sendAudio(SpokenTurn.mandarin.frames[1])
+        var final = ASTResponse(event: 652, text: "你好。", sourceLanguage: "zh")
+        final.endMilliseconds = 80
+        socket.receive(final)
+        socket.receive(ASTResponse(event: 655, text: "مرحبا"))
+        XCTAssertEqual(service.sessions.count, 1)
+        socket.receive(ASTResponse(event: 351))
+        try await waitUntil { service.sessions.count == 2 && service.sessions.last?.speechFrames.count == 1 }
+        let before = service.events
+        socket.receive(ASTResponse(event: 152))
+        XCTAssertEqual(service.events, before)
+        XCTAssertFalse(service.played.isEmpty)
+    }
+
+    @MainActor
     private func speak(_ turn: SpokenTurn, to client: VolcenginePairClient) async throws {
         for frame in turn.frames { try await client.sendAudio(frame) }
         for _ in 0..<12 { try await client.sendAudio(Data(repeating: 0, count: PCMFramer.frameBytes)) }

@@ -11,7 +11,11 @@ final class VolcenginePairClient: TranslationClient {
         var reversals = 0
         var reused = 0
         var earlyVoices = 0
-        var lastPacketDelayMS: Int?
+        var uploadQueueMS: Int?
+        var subtitleToAudioMS: Int?
+        var readyToPlayerMS: Int?
+        var speakerDeadlines = 0
+        var drainedHandoffs = 0
     }
     var onDiagnostics: ((Diagnostics) -> Void)?
     var requiresQuietSpeaker: () -> Bool = { false }
@@ -26,8 +30,8 @@ final class VolcenginePairClient: TranslationClient {
         var preferredSource: String?
         var retried = false
         var provisionalRetry = false
-        var lastVoiceTime: TimeInterval?
-        var deliveredFirstPacket = false
+        let createdAt = ProcessInfo.processInfo.systemUptime
+        var uploadQueueMS: Int?
         var canSplit = true
         func append(_ frame: Data) { frames.append(frame); byteCount += frame.count }
     }
@@ -38,6 +42,7 @@ final class VolcenginePairClient: TranslationClient {
         var startMS: Int?
         var endMS: Int?
         var confirmed = false
+        var publishedAt: TimeInterval?
     }
 
     // Each TTS sentence has its own gate. Never allow the next sentence's
@@ -48,6 +53,8 @@ final class VolcenginePairClient: TranslationClient {
         var started = false
         var ended = false
         var framed = false
+        var firstPCM: TimeInterval?
+        var quietExpired = false
     }
 
     private final class Attempt {
@@ -62,6 +69,7 @@ final class VolcenginePairClient: TranslationClient {
         var task: Task<Void, Never>?
         var sender: Task<Void, Never>?
         var timeout: Task<Void, Never>?
+        var speakerTimer: Task<Void, Never>?
         var originals: [Sentence] = []
         var current = Sentence()
         var translations: [Sentence] = []
@@ -76,6 +84,7 @@ final class VolcenginePairClient: TranslationClient {
         init(_ configuration: ASTConfiguration) { self.configuration = configuration }
         @MainActor func close() {
             timeout?.cancel(); task?.cancel(); sender?.cancel()
+            speakerTimer?.cancel(); speakerTimer = nil
             client?.disconnect(); client = nil
         }
     }
@@ -123,7 +132,6 @@ final class VolcenginePairClient: TranslationClient {
         }
         if let turn = capturing {
             turn.append(pcm)
-            if voiced { turn.lastVoiceTime = ProcessInfo.processInfo.systemUptime }
             var confirmedEnd: Int?
             if turns.first === turn, let run = attempt, run.current.text.isEmpty,
                let sentence = run.originals.last, let end = sentence.endMS,
@@ -219,7 +227,11 @@ final class VolcenginePairClient: TranslationClient {
             if let turn = turns.first { open(source: turn.preferredSource ?? nextSource) }
             return
         }
-        guard run.ready, !run.finishing, run.sender == nil else { return }
+        if run.finishing {
+            retireDrainedAttemptIfNeeded(run)
+            return
+        }
+        guard run.ready, run.sender == nil else { return }
         run.sender = Task { [weak self, weak run] in
             guard let self, let run, let client = run.client else { return }
             defer { run.sender = nil }
@@ -237,6 +249,9 @@ final class VolcenginePairClient: TranslationClient {
                         self.onDiagnostics?(self.diagnostics)
                     }
                     if run.sent < turn.frames.count {
+                        if run.sent == 0 {
+                            turn.uploadQueueMS = Self.milliseconds(since: turn.createdAt)
+                        }
                         let packet = turn.frames[run.sent]; run.sent += 1
                         try await client.sendAudio(packet); continue
                     }
@@ -281,7 +296,8 @@ final class VolcenginePairClient: TranslationClient {
             run.current = Sentence(startMS: response.startMilliseconds)
         case 651:
             run.current.text += response.text
-            if !run.finishing, run.originals.isEmpty, let turn = turns.first, !turn.retried,
+            // Short utterances may get their first words after FinishSession.
+            if run.originals.isEmpty, let turn = turns.first, !turn.retried,
                VolcenginePairLanguage.clearPrefix(run.current.text, partner: partner) == run.configuration.target {
                 reverse(turn, run, provisional: true)
                 return
@@ -325,7 +341,10 @@ final class VolcenginePairClient: TranslationClient {
                     failed(PairError("火山返回的单轮译音超过缓冲上限。"), id: id); return
                 }
                 if run.voices.last?.ended != false { run.voices.append(Voice()) }
-                run.voices.last?.packets.append(response.audio)
+                if let voice = run.voices.last {
+                    if voice.firstPCM == nil { voice.firstPCM = ProcessInfo.processInfo.systemUptime }
+                    voice.packets.append(response.audio)
+                }
             }
             if response.event == 351 { run.voices.last?.ended = true }
         case 151, 152:
@@ -339,6 +358,7 @@ final class VolcenginePairClient: TranslationClient {
         guard let turn = turns.first, attempt === run else { return }
         if response.event == 652 || response.event == 655 { publishVerified(turn, run) }
         flushVoices(turn, run)
+        if run.finishing { retireDrainedAttemptIfNeeded(run) }
     }
 
     private func reverse(_ turn: Turn, _ run: Attempt, provisional: Bool) {
@@ -374,8 +394,13 @@ final class VolcenginePairClient: TranslationClient {
                                                             target: run.configuration.target, partner: partner) else { return }
             if let start = target.startMS, let end = source.endMS, end > 0, start >= end { return }
             if let start = source.startMS, let end = target.endMS, end > 0, start >= end { return }
+            run.translations[run.published].publishedAt = ProcessInfo.processInfo.systemUptime
             publish(turn, run, original: source.text, translated: target.text)
         }
+    }
+
+    private static func milliseconds(since start: TimeInterval) -> Int {
+        max(0, Int((ProcessInfo.processInfo.systemUptime - start) * 1000))
     }
 
     private func deliver(_ voice: Voice, at index: Int, turn: Turn, run: Attempt, live: Bool) {
@@ -384,11 +409,16 @@ final class VolcenginePairClient: TranslationClient {
         if !voice.started {
             voice.started = true
             if live { diagnostics.earlyVoices += 1 }
-            if !turn.deliveredFirstPacket {
-                turn.deliveredFirstPacket = true
-                diagnostics.lastPacketDelayMS = turn.lastVoiceTime.map {
-                    max(0, Int((ProcessInfo.processInfo.systemUptime - $0) * 1000))
-                }
+            run.speakerTimer?.cancel()
+            run.speakerTimer = nil
+            if voice.quietExpired { diagnostics.speakerDeadlines += 1 }
+            diagnostics.uploadQueueMS = turn.uploadQueueMS
+            diagnostics.subtitleToAudioMS = nil
+            diagnostics.readyToPlayerMS = nil
+            if run.translations.indices.contains(index),
+               let textTime = run.translations[index].publishedAt, let audioTime = voice.firstPCM {
+                diagnostics.subtitleToAudioMS = max(0, Int((audioTime - textTime) * 1000))
+                diagnostics.readyToPlayerMS = Self.milliseconds(since: max(textTime, audioTime))
             }
             onDiagnostics?(diagnostics)
             onResponse(ASTResponse(event: 350, captionID: id))
@@ -403,23 +433,49 @@ final class VolcenginePairClient: TranslationClient {
         while !closed && run.audioIndex < min(run.published, run.voices.count) {
             let index = run.audioIndex
             let voice = run.voices[index]
-            guard voice.framed else { return }
-            // An unprocessed speaker would mute the active microphone. Wait
-            // for a breath on this route only, and never interrupt a started voice.
-            if !voice.started, !turn.sealed, turn.boundary.quietBytes < 240 * Self.bytesPerMS,
-               requiresQuietSpeaker() { return }
+            // A missed 350 can still be delimited by 351. Never stream
+            // unbounded PCM using the preceding sentence's authorisation.
+            guard voice.framed || voice.ended else { return }
             if let start = voice.startMS, let end = run.originals[index].endMS,
                end > 0, start >= end { return }
+            if !voice.started, !voice.packets.isEmpty, !turn.sealed,
+               !voice.quietExpired, turn.boundary.quietBytes < 240 * Self.bytesPerMS,
+               requiresQuietSpeaker() {
+                // Room noise can reset the quiet counter throughout a turn.
+                // This one-shot timer bypasses ONLY the wait for a breath.
+                if run.speakerTimer == nil {
+                    run.speakerTimer = Task { [weak self, weak run, weak turn, weak voice] in
+                        do { try await Task.sleep(nanoseconds: 320_000_000) } catch { return }
+                        guard let self, let run, let turn, let voice,
+                              self.attempt === run, self.turns.first === turn,
+                              run.audioIndex == index, run.voices.indices.contains(index),
+                              run.voices[index] === voice, !voice.started else { return }
+                        voice.quietExpired = true
+                        run.speakerTimer = nil
+                        self.flushVoices(turn, run)
+                    }
+                }
+                return
+            }
             deliver(voice, at: index, turn: turn, run: run, live: true)
             guard voice.ended else { return }
             run.audioIndex += 1
         }
     }
 
-    // Reuse only a fully drained, timestamp-confirmed stream. No second
-    // connection and no duplicate microphone upload to race both directions.
-    private func reuseVerifiedSession(_ turn: Turn, _ run: Attempt) -> Bool {
-        guard !stopping, run.reuseCount < 20, run.published > 0,
+    // If another person is already speaking, a verified TTS end with full
+    // timestamp coverage need not hold their audio behind a delayed 152.
+    // Never reuse a socket after FinishSession.
+    private func retireDrainedAttemptIfNeeded(_ run: Attempt) {
+        guard attempt === run, run.finishing, turns.count > 1,
+              let turn = turns.first, fullyDrained(turn, run) else { return }
+        diagnostics.drainedHandoffs += 1
+        onDiagnostics?(diagnostics)
+        complete(turn, run: run)
+    }
+
+    private func fullyDrained(_ turn: Turn, _ run: Attempt) -> Bool {
+        guard turn.sealed, run.sent == turn.frames.count, run.published > 0,
               run.published == run.originals.count, run.published == run.translations.count,
               run.current.text.isEmpty, run.translation.text.isEmpty,
               run.configuration.mode == .subtitles ||
@@ -427,7 +483,11 @@ final class VolcenginePairClient: TranslationClient {
               let end = run.originals.last?.endMS, end > 0,
               turn.boundary.quietBytes >= 400 * Self.bytesPerMS else { return false }
         let lastVoiceMS = (run.idleBytes + turn.byteCount - turn.boundary.quietBytes) / Self.bytesPerMS
-        guard abs(end - lastVoiceMS) <= 160 else { return false }
+        return abs(end - lastVoiceMS) <= 160
+    }
+
+    private func reuseVerifiedSession(_ turn: Turn, _ run: Attempt) -> Bool {
+        guard !stopping, run.reuseCount < 20, fullyDrained(turn, run) else { return false }
         turns.removeFirst()
         nextSource = run.configuration.source
         run.idleBytes += turn.byteCount

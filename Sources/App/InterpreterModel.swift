@@ -51,7 +51,7 @@ final class InterpreterModel: ObservableObject {
     @Published var subtitlesOnly = false {
         didSet { UserDefaults.standard.set(subtitlesOnly, forKey: "translation.subtitlesOnly") }
     }
-    @Published var preferEchoCancellation = UserDefaults.standard.bool(forKey: "capture.preferAEC") {
+    @Published var preferEchoCancellation = InterpreterModel.prefersEchoCancellation(in: .standard) {
         didSet { UserDefaults.standard.set(preferEchoCancellation, forKey: "capture.preferAEC") }
     }
     @Published var micMuted = false
@@ -100,6 +100,7 @@ final class InterpreterModel: ObservableObject {
     @Published private(set) var latestFailure = ""
     @Published private(set) var firstTranslationDelay: Double?
     @Published private(set) var pairDiagnostics = VolcenginePairClient.Diagnostics()
+    @Published private(set) var playbackQueuedMS: Int?
     @Published private(set) var handshakeMilliseconds: Int?
     @Published private(set) var captionDirection: String?
     @Published private(set) var previousCaptionSections: [ConversationCaptionSection] = []
@@ -126,6 +127,7 @@ final class InterpreterModel: ObservableObject {
     private var captureWatchdog: Task<Void, Never>?
     private var lastCapture = Date()
     private var skipCurrentSpeech = false
+    private var awaitingVoicePacket = false
     private var speakerHoldUntil = Date.distantPast
     var microphonePermission: String {
         switch AVAudioSession.sharedInstance().recordPermission {
@@ -506,6 +508,7 @@ final class InterpreterModel: ObservableObject {
     }
     private func resetAudioStats() {
         pairDiagnostics = .init()
+        playbackQueuedMS = nil; awaitingVoicePacket = false
         capturedPackets = 0; sentPackets = 0; receivedAudioBytes = 0
         speakerSuppressedPackets = 0
         inputBuffers = 0; inputBytes = 0; inputLevel = 0; outputLevel = 0
@@ -667,11 +670,19 @@ final class InterpreterModel: ObservableObject {
         case 655:
             translation.end(finalText: response.text)
             if !response.text.isEmpty { health.translated(at: Date()); firstTranslationDelay = health.lastLatency }
-        case 350: skipCurrentSpeech = false
+        case 350:
+            skipCurrentSpeech = false
+            awaitingVoicePacket = true
         case 352:
             receivedAudioBytes += response.audio.count
-            guard !multilingualConversation && producesSpeech && playbackEnabled && !skipCurrentSpeech else { return }
-            do { try audio?.play(response.audio) } catch { fail(error.localizedDescription) }
+            guard !multilingualConversation && producesSpeech && playbackEnabled && !skipCurrentSpeech,
+                  let audio, !response.audio.isEmpty else { return }
+            if awaitingVoicePacket {
+                // Estimate queued audio ahead of this sentence, excluding the new packet.
+                playbackQueuedMS = Int(Double(audio.pendingSamples) * 1000 / provider.outputRate)
+                awaitingVoicePacket = false
+            }
+            do { try audio.play(response.audio) } catch { fail(error.localizedDescription) }
         case 152, 151:
             finishReceiving()
         default: break // Includes usage, sentence boundaries, and future events.
@@ -791,20 +802,21 @@ final class InterpreterModel: ObservableObject {
     private var captureStartupError: String?
 
     private func startVerifiedCapture(run: UUID) async -> Bool {
-        let speaker = AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .builtInSpeaker }
-        let modern = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 16
-        for voice in Self.captureOrder(speaker: speaker, modern: modern || preferEchoCancellation) {
+        // AudioIO checks the actual speaker route after activating playAndRecord.
+        // The previous route can be empty or still point to the receiver.
+        for voice in Self.captureOrder(preferEchoCancellation: preferEchoCancellation) {
             guard generation == run, !Task.isCancelled else { return false }
             capturedPackets = 0; inputBuffers = 0; inputBytes = 0; captureStartupError = nil
             captureMethod = voice ? "系统回声消除收音" : "原生 PCM 录音队列"
             do {
                 try prepareAudio(voiceProcessing: voice)
-                for _ in 0..<30 {
-                    if captureStartupError != nil { break }
-                    if capturedPackets > 0 { return true }
+                let startupChecks = audio?.echoCancelledCapture == true && preferEchoCancellation ? 15 : 30
+                for _ in 0..<startupChecks {
+                    if captureStartupError != nil || capturedPackets > 0 { break }
                     try await Task.sleep(nanoseconds: 100_000_000)
                     guard generation == run else { return false }
                 }
+                if captureStartupError == nil && capturedPackets > 0 { return true }
             } catch {
                 guard generation == run, !Task.isCancelled else { return false }
                 captureStartupError = error.localizedDescription
@@ -818,8 +830,12 @@ final class InterpreterModel: ObservableObject {
         return false
     }
 
-    static func captureOrder(speaker: Bool, modern: Bool) -> [Bool] {
-        speaker ? (modern ? [true, false] : [false, true]) : [false, true]
+    nonisolated static func prefersEchoCancellation(in defaults: UserDefaults) -> Bool {
+        defaults.object(forKey: "capture.preferAEC") as? Bool ?? true
+    }
+
+    nonisolated static func captureOrder(preferEchoCancellation: Bool) -> [Bool] {
+        [preferEchoCancellation, !preferEchoCancellation]
     }
 
     private func prepareAudio(voiceProcessing: Bool) throws {

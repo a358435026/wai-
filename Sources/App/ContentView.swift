@@ -82,13 +82,13 @@ struct SettingsView: View {
                 }
                 Section("语音播放") {
                     Toggle("自动播放译音", isOn: $model.playbackEnabled)
-                    if #unavailable(iOS 16) {
-                        Toggle("外放时优先使用系统回声消除", isOn: $model.preferEchoCancellation)
-                            .disabled(model.active).accessibilityIdentifier("preferEchoCancellation")
-                        Text("适合连续讲话。若启动时收不到声音，会自动改用兼容收音。")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                    Text("兼容收音或百炼多语对话在外放时会暂停上传，戴耳机可边听边说。")
+                    Toggle("外放时优先使用系统回声消除", isOn: $model.preferEchoCancellation)
+                        .disabled(model.active).accessibilityIdentifier("preferEchoCancellation")
+                    Text(model.preferEchoCancellation
+                         ? "使用手机扬声器时优先消除回声，方便边听边说。若启动收音失败，会自动尝试兼容收音。"
+                         : "优先使用兼容收音。若启动失败，外放时会尝试系统回声消除。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Text("使用兼容收音或百炼多语对话时，外放译音期间会暂停上传人声。戴耳机可边听边说。")
                         .font(.footnote).foregroundStyle(.secondary)
                     Text("首版需保持应用在前台。进入后台或音频被中断时会结束连接；会话运行期间屏幕保持唤醒。")
                         .font(.footnote).foregroundStyle(.secondary)
