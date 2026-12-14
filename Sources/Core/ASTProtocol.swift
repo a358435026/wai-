@@ -135,6 +135,7 @@ public struct ASTResponse: Equatable, Sendable {
     public var captionID: String = ""
     public var final: Bool = false
     public var sourceLanguage: String?
+    public var startMilliseconds: Int?
     public var endMilliseconds: Int?
     public init(event: Int, text: String = "", audio: Data = Data(), captionID: String = "",
                 final: Bool = false, sourceLanguage: String? = nil) {
@@ -156,6 +157,7 @@ public struct ASTResponse: Equatable, Sendable {
         event = eventValue
         text = try string(bytes(4)); audio = bytes(3)
         sourceLanguage = try fields.last { $0.number == 10 }?.bytes.map { try string($0) }
+        startMilliseconds = fields.last { $0.number == 5 }?.integer.flatMap { Int(exactly: $0) }
         endMilliseconds = fields.last { $0.number == 6 }?.integer.flatMap { Int(exactly: $0) }
         let meta = try ProtoWire.decode(bytes(1))
         statusCode = Int(Int32(truncatingIfNeeded: meta.last { $0.number == 3 }?.integer ?? 0))

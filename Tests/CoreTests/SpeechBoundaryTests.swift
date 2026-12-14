@@ -34,6 +34,23 @@ final class SpeechBoundaryTests: XCTestCase {
         }
     }
 
+    func testOnlyClearScriptHintsCanRequestEarlyReversal() {
+        XCTAssertNil(VolcenginePairLanguage.clearPrefix("FOB", partner: "pt"))
+        XCTAssertNil(VolcenginePairLanguage.clearPrefix("SKU AB123", partner: "es"))
+        XCTAssertNil(VolcenginePairLanguage.clearPrefix("FOB 报价", partner: "pt"))
+        XCTAssertNil(VolcenginePairLanguage.clearPrefix("東京港", partner: "ja"))
+        XCTAssertEqual(VolcenginePairLanguage.clearPrefix("这个价格", partner: "ar"), "zh")
+        XCTAssertEqual(VolcenginePairLanguage.clearPrefix("كم السعر", partner: "ar"), "ar")
+        XCTAssertEqual(VolcenginePairLanguage.clearPrefix("Como vai você", partner: "pt"), "pt")
+    }
+
+    func testSourceTimingFields() throws {
+        let wire = ProtoWire.int(2, 652) + ProtoWire.int(5, 160) + ProtoWire.int(6, 960)
+        let reply = try ASTResponse(data: wire)
+        XCTAssertEqual(reply.startMilliseconds, 160)
+        XCTAssertEqual(reply.endMilliseconds, 960)
+    }
+
     func testFinalRevisionReplacesProvisionalWord() {
         XCTAssertEqual(SubtitleCompletion.merge("电动三轮扯", final: "电动三轮车。"), "电动三轮车。")
         XCTAssertEqual(SubtitleCompletion.merge("Order 300", final: "Order 350"), "Order 350")

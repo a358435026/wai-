@@ -49,6 +49,31 @@ public enum VolcenginePairLanguage {
         return candidate
     }
 
+    /// A partial can trigger an earlier retry, never authorize translated speech.
+    /// Wait for a final on names, model numbers, Japanese kanji or mixed scripts.
+    static func clearPrefix(_ text: String, partner: String) -> String? {
+        let letters = text.unicodeScalars.filter { CharacterSet.letters.contains($0) }
+        guard letters.count >= 3 else { return nil }
+        if letters.allSatisfy({ (0x3400...0x9fff).contains($0.value) }) {
+            return partner == "ja" ? nil : "zh"
+        }
+        let script: ClosedRange<UInt32>
+        switch partner {
+        case "ar": script = 0x0600...0x06ff
+        case "ru": script = 0x0400...0x052f
+        case "ko": script = 0xac00...0xd7af
+        case "th": script = 0x0e00...0x0e7f
+        case "ja": return letters.contains { (0x3040...0x30ff).contains($0.value) } ? "ja" : nil
+        default:
+            guard letters.count >= 8, text.contains(where: { $0.isLowercase }),
+                  text.split(whereSeparator: { !$0.isLetter }).count >= 3,
+                  letters.allSatisfy({ $0.value < 0x0250 || (0x1e00...0x1eff).contains($0.value) })
+            else { return nil }
+            return partner
+        }
+        return letters.allSatisfy { script.contains($0.value) } ? partner : nil
+    }
+
     private static func naturalLanguage(_ text: String, partner: String) -> String? {
         #if canImport(NaturalLanguage)
         let best = ConversationTurnRouting.languageHypotheses(for: text).max { $0.value < $1.value }

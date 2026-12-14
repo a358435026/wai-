@@ -128,6 +128,181 @@ final class VolcenginePairClientTests: XCTestCase {
     }
 
     @MainActor
+    private func livePair(_ service: ReplayService, partner: String = "ar") async throws -> VolcenginePairClient {
+        service.holdFinish = true
+        let client = service.makePair()
+        try await client.connect(key: "offline", configuration: ASTConfiguration(source: "zh", target: partner))
+        try await waitUntil { service.events.contains { $0.event == 150 } }
+        try await client.sendAudio(SpokenTurn.mandarin.frames[0])
+        try await waitUntil { service.sessions.first?.speechFrames.count == 1 }
+        return client
+    }
+
+    @MainActor
+    func testThreeVerifiedSentencesStartAudioBeforeFinishWithoutDoublePlay() async throws {
+        let service = ReplayService()
+        let client = try await livePair(service, partner: "pt")
+        defer { client.disconnect() }
+        let socket = try XCTUnwrap(service.sessions.first)
+        var expected = Data()
+        for (i, text) in ["Qual é o preço?", "Podemos entregar amanhã.", "Muito obrigado."].enumerated() {
+            if i > 0 {
+                try await client.sendAudio(SpokenTurn.mandarin.frames[i])
+                socket.receive(ASTResponse(event: 350))
+                socket.receive(ASTResponse(event: 352, audio: Data([UInt8(i), 0])))
+            }
+            // The first voice is already queued by ReplaySocket, before any captions.
+            socket.receive(ASTResponse(event: 652, text: ["价格多少？", "明天交货。", "谢谢。"][i], sourceLanguage: "zh"))
+            socket.receive(ASTResponse(event: 654, text: text))
+            XCTAssertEqual(service.played, expected, "Unverified voice escaped")
+            socket.receive(ASTResponse(event: 655))
+            expected.append(i == 0 ? Data(SpokenTurn.mandarin.translatedAudio.prefix(2)) : Data([UInt8(i), 0]))
+            XCTAssertEqual(service.played, expected)
+            XCTAssertFalse(socket.receivedFinish)
+            socket.receive(ASTResponse(event: 352, audio: Data([UInt8(i + 10), 0])))
+            expected.append(Data([UInt8(i + 10), 0]))
+            socket.receive(ASTResponse(event: 351))
+            XCTAssertEqual(service.played, expected)
+        }
+        XCTAssertEqual(service.events.filter { $0.event == 661 }.count, 3)
+        try await client.finish()
+        try await waitUntil { socket.receivedFinish }
+        socket.receive(ASTResponse(event: 152))
+        XCTAssertEqual(service.played, expected)
+        XCTAssertEqual(service.events.filter { $0.event == 661 }.count, 3)
+        XCTAssertEqual(service.events.last?.event, 152)
+    }
+
+    @MainActor
+    func testOrdinarySpeakerOnlyWaitsForOneBreath() async throws {
+        let service = ReplayService()
+        let client = try await livePair(service)
+        defer { client.disconnect() }
+        client.requiresQuietSpeaker = { true }
+        let socket = try XCTUnwrap(service.sessions.first)
+        socket.receive(ASTResponse(event: 652, text: "明天交货。", sourceLanguage: "zh"))
+        socket.receive(ASTResponse(event: 655, text: "التسليم غدا"))
+        XCTAssertTrue(service.played.isEmpty)
+        for _ in 0..<2 { try await client.sendAudio(Data(repeating: 0, count: PCMFramer.frameBytes)) }
+        XCTAssertTrue(service.played.isEmpty)
+        try await client.sendAudio(Data(repeating: 0, count: PCMFramer.frameBytes))
+        XCTAssertEqual(service.played, Data(SpokenTurn.mandarin.translatedAudio.prefix(2)))
+        XCTAssertFalse(socket.receivedFinish)
+    }
+
+    @MainActor
+    func testDirectionChangesOnStrongPartialBeforeEndAndIgnoresOldAudio() async throws {
+        for (partner, text) in [("ar", "كم سعر"), ("pt", "Qual é o preço"), ("es", "Cuánto cuesta este"), ("ru", "Сколько")] {
+            let service = ReplayService()
+            let client = try await livePair(service, partner: partner)
+            defer { client.disconnect() }
+            let first = try XCTUnwrap(service.sessions.first)
+            first.receive(ASTResponse(event: 651, text: text))
+            try await waitUntil { service.sessions.last?.configuration?.source == partner }
+            first.receive(ASTResponse(event: 352, audio: Data([0xee, 0xef])))
+            XCTAssertTrue(service.played.isEmpty)
+            XCTAssertEqual(service.sessions.last?.configuration?.target, "zh")
+        }
+    }
+
+    @MainActor
+    func testConfirmedTurnReusesOneSocketAndKeepsNextVoicePrivate() async throws {
+        let service = ReplayService()
+        let client = try await livePair(service)
+        defer { client.disconnect() }
+        let socket = try XCTUnwrap(service.sessions.first)
+        var first = ASTResponse(event: 652, text: "你好。", sourceLanguage: "zh")
+        first.endMilliseconds = 80
+        socket.receive(first)
+        socket.receive(ASTResponse(event: 655, text: "مرحبا"))
+        socket.receive(ASTResponse(event: 351))
+        let firstAudio = service.played
+        XCTAssertFalse(firstAudio.isEmpty)
+        for _ in 0..<6 { try await client.sendAudio(Data(repeating: 0, count: PCMFramer.frameBytes)) }
+        try await client.sendAudio(SpokenTurn.mandarin.frames[1])
+        try await waitUntil { socket.speechFrames.count == 2 }
+        XCTAssertEqual(service.sessions.count, 1)
+        XCTAssertFalse(socket.receivedFinish)
+        socket.receive(ASTResponse(event: 350))
+        socket.receive(ASTResponse(event: 352, audio: Data([7, 8])))
+        XCTAssertEqual(service.played, firstAudio)
+        socket.receive(ASTResponse(event: 655, text: "شكرا"))
+        XCTAssertEqual(service.played, firstAudio)
+        socket.receive(ASTResponse(event: 652, text: "谢谢。", sourceLanguage: "zh"))
+        XCTAssertEqual(service.played, firstAudio + Data([7, 8]))
+    }
+
+    @MainActor
+    func testMixedTurnOnlyReplaysUntranslatedTail() async throws {
+        let service = ReplayService()
+        let client = try await livePair(service)
+        defer { client.disconnect() }
+        let socket = try XCTUnwrap(service.sessions.first)
+        let second = SpokenTurn.arabic.frames[0]
+        try await client.sendAudio(second)
+        var first = ASTResponse(event: 652, text: "你好。", sourceLanguage: "zh")
+        first.endMilliseconds = 80
+        socket.receive(first)
+        socket.receive(ASTResponse(event: 655, text: "مرحبا"))
+        socket.receive(ASTResponse(event: 351))
+        let originalAudio = service.played
+        XCTAssertFalse(originalAudio.isEmpty)
+        socket.receive(ASTResponse(event: 350))
+        socket.receive(ASTResponse(event: 352, audio: Data([0xee, 0xef])))
+        socket.receive(ASTResponse(event: 652, text: "كم السعر؟", sourceLanguage: "ar"))
+        socket.receive(ASTResponse(event: 655, text: "كم السعر؟"))
+        socket.receive(ASTResponse(event: 351))
+        try await client.finish()
+        try await waitUntil { socket.receivedFinish }
+        socket.receive(ASTResponse(event: 152))
+        try await waitUntil { service.sessions.count == 2 && service.sessions.last?.receivedFinish == true }
+        XCTAssertEqual(service.sessions.last?.speechFrames, [second])
+        XCTAssertEqual(service.played, originalAudio)
+        service.sessions.last?.emitCloudResult()
+        XCTAssertEqual(service.played, originalAudio + SpokenTurn.arabic.translatedAudio)
+        XCTAssertEqual(service.events.filter { $0.event == 661 }.count, 2)
+    }
+
+    @MainActor
+    func testSubtitleModeNeverReleasesPCMAndPublishesBeforeStop() async throws {
+        let service = ReplayService()
+        let client = service.makePair()
+        defer { client.disconnect() }
+        try await client.connect(key: "offline", configuration: ASTConfiguration(source: "zh", target: "es", mode: .subtitles))
+        try await waitUntil { service.events.contains { $0.event == 150 } }
+        try await client.sendAudio(SpokenTurn.mandarin.frames[0])
+        try await waitUntil { service.sessions.first?.speechFrames.count == 1 }
+        let socket = try XCTUnwrap(service.sessions.first)
+        socket.receive(ASTResponse(event: 652, text: "这是多少钱？", sourceLanguage: "zh"))
+        socket.receive(ASTResponse(event: 655, text: "¿Cuánto cuesta?"))
+        XCTAssertEqual(service.events.last?.event, 661)
+        XCTAssertTrue(service.played.isEmpty)
+        XCTAssertFalse(socket.receivedFinish)
+    }
+
+    @MainActor
+    func testUnfinishedFinalTextDoesNotDiscardSecondVoice() async throws {
+        let service = ReplayService()
+        let client = try await livePair(service, partner: "es")
+        defer { client.disconnect() }
+        let socket = try XCTUnwrap(service.sessions.first)
+        socket.receive(ASTResponse(event: 652, text: "你好。", sourceLanguage: "zh"))
+        socket.receive(ASTResponse(event: 655, text: "Hola."))
+        socket.receive(ASTResponse(event: 351))
+        let prefix = service.played
+        socket.receive(ASTResponse(event: 350))
+        socket.receive(ASTResponse(event: 352, audio: Data([33, 34])))
+        socket.receive(ASTResponse(event: 651, text: "谢谢。"))
+        socket.receive(ASTResponse(event: 654, text: "Gracias."))
+        XCTAssertEqual(service.played, prefix)
+        try await client.finish()
+        try await waitUntil { socket.receivedFinish }
+        socket.receive(ASTResponse(event: 152))
+        XCTAssertEqual(service.played, prefix + Data([33, 34]))
+        XCTAssertEqual(service.events.filter { $0.event == 661 }.map(\.text), ["Hola.", "Gracias."])
+    }
+
+    @MainActor
     private func speak(_ turn: SpokenTurn, to client: VolcenginePairClient) async throws {
         for frame in turn.frames { try await client.sendAudio(frame) }
         for _ in 0..<12 { try await client.sendAudio(Data(repeating: 0, count: PCMFramer.frameBytes)) }
@@ -164,6 +339,7 @@ private enum SpokenTurn: Equatable {
 
 @MainActor
 private final class ReplayService {
+    var played: Data { events.filter { $0.event == 352 }.reduce(into: Data()) { $0.append($1.audio) } }
     var sessions = [ReplaySocket]()
     var events = [ASTResponse]()
     var errors = [String]()

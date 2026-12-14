@@ -99,6 +99,7 @@ final class InterpreterModel: ObservableObject {
     @Published private(set) var switchNotice = ""
     @Published private(set) var latestFailure = ""
     @Published private(set) var firstTranslationDelay: Double?
+    @Published private(set) var pairDiagnostics = VolcenginePairClient.Diagnostics()
     @Published private(set) var handshakeMilliseconds: Int?
     @Published private(set) var captionDirection: String?
     @Published private(set) var previousCaptionSections: [ConversationCaptionSection] = []
@@ -504,6 +505,7 @@ final class InterpreterModel: ObservableObject {
         "麦克风\(microphonePermission)，但\(captureMethod)\(inputBuffers == 0 ? "没有返回缓冲" : "没有产生有效 PCM 包")。输入：\(inputDevice)；回调 \(inputBuffers) 次，\(inputBytes) 字节。请打开连接诊断查看。"
     }
     private func resetAudioStats() {
+        pairDiagnostics = .init()
         capturedPackets = 0; sentPackets = 0; receivedAudioBytes = 0
         speakerSuppressedPackets = 0
         inputBuffers = 0; inputBytes = 0; inputLevel = 0; outputLevel = 0
@@ -580,7 +582,16 @@ final class InterpreterModel: ObservableObject {
                 if self.provider == .bailian {
                     client = try BailianClient(host: self.bailianHost, onResponse: onResponse, onError: onError)
                 } else if self.volcenginePairAutomatic {
-                    client = VolcenginePairClient(onResponse: onResponse, onError: onError)
+                    let pair = VolcenginePairClient(onResponse: onResponse, onError: onError)
+                    pair.onDiagnostics = { [weak self] stats in
+                        guard let self, self.generation == run else { return }
+                        self.pairDiagnostics = stats
+                    }
+                    pair.requiresQuietSpeaker = { [weak self] in
+                        guard let self, self.playbackEnabled, let audio = self.audio else { return false }
+                        return audio.isSpeaker && !audio.echoCancelledCapture
+                    }
+                    client = pair
                 } else { client = ASTClient(onResponse: onResponse, onError: onError) }
             } catch { self.fail(error.localizedDescription); return }
             self.client = client

@@ -515,7 +515,7 @@ struct ContentView: View {
     }
     private var languageSettingsHint: String {
         if model.provider == .bailian { return "百炼自动识别源语言。60种译入语言中29种可播报；其余自动仅字幕。" }
-        if model.volcenginePairAutomatic { return "双方轮流讲话即可。系统逐句判断方向，反向重译会多等片刻，也可能额外消耗火山额度。" }
+        if model.volcenginePairAutomatic { return "逐句确认方向后开始播报。换人时可能重传本句，额外消耗火山额度。戴耳机可边说边听。" }
         if model.bidirectional { return "双方可以轮流说中文和英语。选择对方的语言可更换对话语种。" }
         return "当前接口要求至少一端为中文或英语。方言仅作为输入；中英混合识别只能译成中文或英语。"
     }
@@ -535,6 +535,16 @@ struct ContentView: View {
                     LabeledContentCompat("自动备用", model.automaticFallback ? "开启，最多切换一次" : "关闭")
                     LabeledContentCompat("已保存服务", model.configuredServices)
                     LabeledContentCompat("连接确认耗时", model.handshakeMilliseconds.map { "\($0) ms" } ?? "尚未就绪")
+                    if model.volcenginePairAutomatic {
+                        LabeledContentCompat("提前交付译音", String(model.pairDiagnostics.earlyVoices))
+                        LabeledContentCompat("沿用连接次数", String(model.pairDiagnostics.reused))
+                        LabeledContentCompat("反向重传次数", String(model.pairDiagnostics.reversals))
+                        if let ms = model.pairDiagnostics.lastPacketDelayMS {
+                            LabeledContentCompat("末次人声至首包", "\(ms) ms")
+                        }
+                        Text("首包指最近一轮的首段译音交给播放模块。边说边译时，从此前最后一个有声包计时，不含扬声器实际出声时间。")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                     if !model.volcenginePairAutomatic, let delay = model.firstTranslationDelay {
                         LabeledContentCompat("原文完成至首条译文", String(format: "%.2f 秒", delay))
                     }
