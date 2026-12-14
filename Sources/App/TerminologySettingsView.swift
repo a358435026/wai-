@@ -14,7 +14,7 @@ struct TerminologySettingsView: View {
             Section {
                 Toggle("启用外贸术语", isOn: $model.terminologyEnabled).disabled(model.active)
                     .accessibilityIdentifier("terminologyEnabled")
-                Text("内置 \(TradeTerminology.builtInCount) 组术语，覆盖报价、账款、贸易条款、单证、物流和电动车。支持中、英、葡、西，其他语种可导入自定义词。")
+                Text("内置 \(TradeTerminology.builtInCount) 组术语，覆盖报价、账款、贸易条款、单证、物流和电动车。支持中、英、葡、西，另含 30 组中阿常用词。火山会同时使用匹配方向的短词辅助语音识别。")
                     .font(.footnote).foregroundColor(.secondary)
             }
             Section("自定义词表的方向") {

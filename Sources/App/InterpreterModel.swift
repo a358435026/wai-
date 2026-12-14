@@ -182,10 +182,12 @@ final class InterpreterModel: ObservableObject {
     }
     var switchingVolcengineDirection: Bool { pendingVolcengineSwap }
     var configuration: ASTConfiguration {
-        ASTConfiguration(source: provider == .bailian ? "bailian-auto" : bidirectional ? "zhen" : sourceCode,
+        var config = ASTConfiguration(source: provider == .bailian ? "bailian-auto" : bidirectional ? "zhen" : sourceCode,
                          target: bidirectional ? "zhen" : multilingualConversation ? "zh" : targetCode,
                          mode: outputMode,
                          glossary: (try? glossary()) ?? [:])
+        config.useGlossaryForRecognition = provider == .volcengine && terminologyEnabled
+        return config
     }
     private func glossary() throws -> [String: String] {
         try TradeTerminology.combined(source: provider == .bailian ? "bailian-auto" : sourceCode,

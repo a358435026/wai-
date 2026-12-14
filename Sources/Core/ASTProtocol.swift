@@ -79,6 +79,12 @@ public struct ASTConfiguration: Equatable, Sendable {
     public var glossary: [String: String]
     public var mode: ASTMode
     public var detectSourceLanguage = false
+    public var useGlossaryForRecognition = false
+    public var recognitionHints: [String] {
+        guard useGlossaryForRecognition else { return [] }
+        let terms = source == "zhen" ? Set(glossary.keys).union(glossary.values) : Set(glossary.keys)
+        return terms.filter { (2...32).contains($0.count) && !$0.contains(where: { $0.isNewline }) }.sorted()
+    }
     public init(source: String = "zh", target: String = "en", speaker: String = "", ttsResource: String = "",
                 mode: ASTMode = .speechToSpeech, glossary: [String: String] = [:]) {
         self.source = source; self.target = target; self.speaker = speaker; self.ttsResource = ttsResource
@@ -98,8 +104,13 @@ public enum ASTRequest {
         if !configuration.ttsResource.isEmpty { params += ProtoWire.string(8, configuration.ttsResource) }
         if !configuration.glossary.isEmpty {
             // Official ReqParams.corpus=100; Corpus.glossary_list=10 (not request field3).
-            let entries = configuration.glossary.sorted { $0.key < $1.key }.reduce(into: Data()) { data, term in
+            var entries = configuration.glossary.sorted { $0.key < $1.key }.reduce(into: Data()) { data, term in
                 data += ProtoWire.bytes(10, ProtoWire.string(1, term.key) + ProtoWire.string(2, term.value))
+            }
+            // Corpus.hot_words_list is a repeated string (field 9). Derive it
+            // after the pair client reverses the dictionary for incoming speech.
+            for term in configuration.recognitionHints {
+                entries += ProtoWire.string(9, term)
             }
             params += ProtoWire.bytes(100, entries)
         }

@@ -538,6 +538,9 @@ struct ContentView: View {
                         LabeledContentCompat("原文完成至首条译文", String(format: "%.2f 秒", delay))
                     }
                     LabeledContentCompat("术语数量", String(model.glossaryCount))
+                    if model.provider == .volcengine {
+                        LabeledContentCompat("识别热词", String(model.configuration.recognitionHints.count))
+                    }
                     if !model.latestFailure.isEmpty { Text(model.latestFailure).font(.footnote).textSelection(.enabled) }
                     LabeledContentCompat("翻译方向", model.translationTitle)
                     LabeledContentCompat("服务模式", model.producesSpeech ? "字幕与译音 S2S" : "仅字幕 S2T")

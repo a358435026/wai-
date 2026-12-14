@@ -120,6 +120,26 @@ final class RoutingAndTerminologyTests: XCTestCase {
             customSource: "zh", customTarget: "en", custom: custom)
         XCTAssertEqual(combined, try TradeTerminology.parse(custom))
     }
+    func testDirectionalRecognitionHintsAreEncodedSeparately() throws {
+        let terms = TradeTerminology.preset(source: "zh", target: "ar")
+        XCTAssertEqual(terms.count, 30)
+        let tricycle = try XCTUnwrap(terms["电动三轮车"])
+        let reverse = TradeTerminology.preset(source: "ar", target: "zh")
+        XCTAssertEqual(reverse[tricycle], "电动三轮车")
+        var config = ASTConfiguration(source: "ar", target: "zh", glossary: reverse)
+        XCTAssertTrue(config.recognitionHints.isEmpty)
+        config.useGlossaryForRecognition = true
+        let fields = try ProtoWire.decode(ASTRequest.start(sessionID: "ar", configuration: config))
+        let params = try ProtoWire.decode(XCTUnwrap(fields.first { $0.number == 6 }?.bytes))
+        let corpus = try ProtoWire.decode(XCTUnwrap(params.first { $0.number == 100 }?.bytes))
+        let hints = corpus.filter { $0.number == 9 }.compactMap { $0.bytes }.compactMap { String(data: $0, encoding: .utf8) }
+        XCTAssertTrue(hints.contains(tricycle))
+        XCTAssertFalse(hints.contains("电动三轮车"))
+        XCTAssertEqual(corpus.filter { $0.number == 10 }.count, 30)
+        config.glossary = [:]
+        XCTAssertTrue(config.recognitionHints.isEmpty)
+    }
+
     func testBothProvidersReceiveTheDocumentedGlossarySchema() throws {
         let config = ASTConfiguration(glossary: ["交货期":"lead time"])
         let fixtureURL = try XCTUnwrap(Bundle.module.url(forResource: "terms-start", withExtension: "hex", subdirectory: "Fixtures"))

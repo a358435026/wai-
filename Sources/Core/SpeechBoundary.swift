@@ -27,7 +27,7 @@ struct SpeechBoundary {
         if let end = confirmedEndMS, end > 0, end <= elapsed,
            abs(end - (elapsed - quiet)) <= 160, quiet >= 400 { return true }
         if elapsed >= 15_000 { return true }
-        return quiet >= (elapsed >= 10_000 ? 480 : 640)
+        return quiet >= 640
     }
 }
 
