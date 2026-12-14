@@ -4,6 +4,7 @@ import SwiftUI
 struct ContentView: View {
     @StateObject private var model = InterpreterModel()
     @State private var showCaptions = true
+    @State private var following = true
     @State private var showScenes = false
     @State private var quickLanguagePicker: LanguageField?
     @State private var pendingQuickLanguage: String?
@@ -20,47 +21,12 @@ struct ContentView: View {
             || model.translation.captions.contains { !$0.text.isEmpty }
     }
     var body: some View {
-        VStack(spacing: 14) {
+        VStack(spacing: 8) {
             toolbar
             languageBar
             listeningControls
-            ScrollViewReader { reader in
-                ScrollView {
-                    VStack(spacing: 18) {
-                        HStack(spacing: 8) {
-                            Circle().fill(model.phase == .live ? Color.green : VoiceTheme.muted).frame(width: 6, height: 6)
-                                .accessibilityHidden(true)
-                            Button { if model.playing { model.interruptPlayback() } } label: {
-                                Text(statusTitle).font(.caption).foregroundColor(.secondary)
-                            }.disabled(!model.playing).accessibilityIdentifier("voiceStatus")
-                            Spacer(minLength: 0)
-                        }
-                        if let error = model.errorMessage { errorCard(error) }
-                        if model.errorMessage == nil {
-                        VoiceOrb(level: model.inputLevel, output: model.outputLevel,
-                                 active: model.phase == .live, playing: model.playing)
-                            .frame(width: hasCaptions && showCaptions ? 108 : 158,
-                                   height: hasCaptions && showCaptions ? 108 : 158)
-                            .accessibilityLabel(model.playing ? "正在播放译音" : (model.active ? "正在收音" : "语音待机"))
-                        }
-                        if showCaptions && hasCaptions {
-                            ConversationTranscript(model: model)
-                        } else if model.errorMessage == nil {
-                            VStack(spacing: 12) {
-                                Text(model.localTest ? "对着手机说话" : (model.active ? "你说的话，会在这里呈现" : "下一段对话，\n从这里开始。"))
-                                    .font(.title2.weight(.semibold)).multilineTextAlignment(.center)
-                                Text(model.localTest ? "观察语音球与诊断中的收音数据\n本机测试不联网，不消耗额度" : (showCaptions ? "用熟悉的语言表达\n原文与译文将实时呈现" : "字幕已隐藏，翻译与译音不受影响"))
-                                    .font(.subheadline).foregroundColor(.secondary).multilineTextAlignment(.center)
-                            }.padding(.vertical, 18).frame(maxWidth: .infinity)
-                        }
-                        sessionNotes
-                        Color.clear.frame(height: 1).id("latest")
-                    }.padding(.horizontal, 22).padding(.top, 8).padding(.bottom, 14)
-                }
-                .onChange(of: model.translation.captions) { _ in reader.scrollTo("latest", anchor: .bottom) }
-                .onChange(of: model.source.captions) { _ in reader.scrollTo("latest", anchor: .bottom) }
-                .onChange(of: model.errorMessage) { value in if value != nil { reader.scrollTo("latest", anchor: .bottom) } }
-            }
+            liveStatus
+            transcriptArea
             controls
         }
         .frame(maxWidth: 700).frame(maxWidth: .infinity)
@@ -84,6 +50,92 @@ struct ContentView: View {
         }
         .tint(VoiceTheme.accent)
     }
+    private var liveStatus: some View {
+        Button { if model.playing { model.interruptPlayback() } } label: {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(model.capturePausedForSpeaker || model.micMuted ? Color.orange :
+                          model.phase == .live ? VoiceTheme.incoming : VoiceTheme.accent)
+                    .frame(width: 7, height: 7)
+                    .accessibilityHidden(true)
+                Text(statusTitle).font(.subheadline.weight(.medium))
+                Spacer(minLength: 0)
+                if model.phase == .live && !model.micMuted && !model.capturePausedForSpeaker {
+                    HStack(spacing: 3) {
+                        ForEach(0..<7, id: \.self) { i in
+                            Capsule().fill(VoiceTheme.accent)
+                                .frame(width: 3, height: 4 + CGFloat(model.inputLevel) * CGFloat(18 - abs(i - 3) * 4))
+                        }
+                    }.frame(height: 24).accessibilityHidden(true)
+                } else if model.playing { Image(systemName: "stop.circle") }
+            }.frame(minHeight: model.playing ? 44 : 30).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).disabled(!model.playing)
+        .accessibilityIdentifier("voiceStatus").padding(.horizontal, 24)
+    }
+
+    private var transcriptArea: some View {
+        ScrollViewReader { reader in
+            ScrollView {
+                VStack(spacing: 12) {
+                    if let error = model.errorMessage { errorCard(error).id("failure") }
+                    if showCaptions && hasCaptions {
+                        ConversationTranscript(model: model)
+                    } else if model.errorMessage == nil {
+                        emptyConversation
+                    }
+                    sessionNotes
+                    Color.clear.frame(height: 1).id("latest")
+                }.padding(.horizontal, 18).padding(.bottom, 12)
+            }
+            .simultaneousGesture(DragGesture(minimumDistance: 14).onChanged { drag in
+                if drag.translation.height > 14 && showCaptions && hasCaptions { following = false }
+            })
+            .onChange(of: model.translation.captions) { _ in
+                if following && showCaptions { reader.scrollTo("latest", anchor: .bottom) }
+            }
+            .onChange(of: model.source.captions) { _ in
+                if following && showCaptions { reader.scrollTo("latest", anchor: .bottom) }
+            }
+            .onChange(of: model.errorMessage) { value in
+                if value != nil { reader.scrollTo("failure", anchor: .top) }
+            }
+            .onChange(of: model.phase) { phase in if phase == .connecting { following = true } }
+            .onChange(of: showCaptions) { shown in
+                if shown { following = true; reader.scrollTo("latest", anchor: .bottom) }
+            }
+            .overlay(alignment: .bottom) {
+                if !following && showCaptions && hasCaptions {
+                    Button {
+                        following = true
+                        reader.scrollTo("latest", anchor: .bottom)
+                    } label: {
+                        Label("回到最新", systemImage: "arrow.down")
+                            .font(.subheadline.weight(.semibold))
+                            .padding(.horizontal, 16).frame(minHeight: 44)
+                            .foregroundColor(VoiceTheme.onAccent).background(VoiceTheme.accent, in: Capsule())
+                    }.accessibilityIdentifier("resumeCaptions")
+                }
+            }
+        }
+    }
+
+    private var emptyConversation: some View {
+        VStack(spacing: 10) {
+            VoiceOrb(level: model.inputLevel, output: model.outputLevel,
+                     active: model.phase == .live, playing: model.playing)
+                .frame(width: 152, height: 152)
+                .overlay(Image(systemName: "waveform").font(.title).foregroundColor(VoiceTheme.accent))
+                .accessibilityHidden(true)
+            Text(model.localTest ? "对着手机说话" : (!showCaptions ? "字幕已隐藏" :
+                    (model.phase == .live ? "可以开始说话了" : model.active ? model.status : "准备开始对话")))
+                .font(.title3.weight(.semibold))
+            Text(model.localTest ? "本机测试不联网，不消耗额度" : (!showCaptions ? "点右上角字幕图标恢复显示" :
+                    (model.bidirectional || model.volcenginePairAutomatic ? "双方轮流说，自动判断翻译方向" : model.translationTitle)))
+                .font(.subheadline).foregroundColor(.secondary)
+        }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
+    }
+
     private var toolbar: some View {
         HStack {
             Text("随声同传").font(.title2.weight(.bold))
@@ -223,7 +275,6 @@ struct ContentView: View {
             if model.localTest { Text("本机麦克风测试 · 不联网") }
             if !model.switchNotice.isEmpty { Text(model.switchNotice).accessibilityIdentifier("switchNotice") }
             if !model.conversationNotice.isEmpty { Text(model.conversationNotice) }
-            if let delay = model.firstTranslationDelay { Text(String(format: "原文完成至首译 %.1f 秒", delay)) }
             if model.micMuted && model.active { Text("麦克风已静音，会话仍可能计费") }
             if model.readsChineseOnFinish && !model.localTest {
                 Text("持续收音，结束后朗读中文")
@@ -235,7 +286,6 @@ struct ContentView: View {
                     Label("朗读中文译文", systemImage: "speaker.wave.2")
                 }.buttonStyle(.bordered)
             }
-            if model.capturePausedForSpeaker { Text("外放播报中 · 暂停上传收音防止回声") }
             if model.active && !model.localTest { Text(model.route) }
         }.font(.caption).foregroundColor(.secondary).multilineTextAlignment(.center)
     }
@@ -252,7 +302,8 @@ struct ContentView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .background(VoiceTheme.surface, in: RoundedRectangle(cornerRadius: 12))
+                .foregroundColor(VoiceTheme.accent)
+                .background(VoiceTheme.soft, in: RoundedRectangle(cornerRadius: 14))
                 .disabled(model.active)
                 .accessibilityLabel("对话模式：\(conversationModeTitle)")
                 .accessibilityIdentifier("conversationMode")
@@ -268,7 +319,9 @@ struct ContentView: View {
                     Button("取消", role: .cancel) {}
                 }
             }
-            if model.bidirectional {
+            if model.active && (model.bidirectional || model.volcenginePairAutomatic || model.multilingualConversation) {
+                EmptyView()
+            } else if model.bidirectional {
                 Text("说中文译成英语，说英语译成中文。轻点上方语言可更换对话语种。")
                     .font(.caption).foregroundStyle(.secondary)
             } else if model.volcenginePairAutomatic {
@@ -301,11 +354,13 @@ struct ContentView: View {
                     Label("听外语 → 中文", systemImage: "ear")
                 }.disabled(!canPickLanguage).accessibilityIdentifier("listenChinese")
             }
-        }.font(.subheadline).padding(.horizontal, 24)
+        }.font(.subheadline).padding(.horizontal, 20)
     }
     private var statusTitle: String {
         if model.switchingVolcengineDirection { return model.status }
-        if model.playing { return "正在播报 · 点击打断" }
+        if model.playing && model.capturePausedForSpeaker { return "外放中，收音暂停 · 点此打断" }
+        if model.playing { return "正在播报 · 点此打断" }
+        if model.capturePausedForSpeaker && model.phase == .live { return "正在恢复收音" }
         if model.localTest && model.phase == .live { return "对着手机说话，观察声音变化" }
         if model.phase == .live { return model.micMuted ? "麦克风已静音" : "正在聆听" }
         if model.active { return model.status }
@@ -314,21 +369,26 @@ struct ContentView: View {
     }
     private func errorCard(_ error: String) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("连接未完成", systemImage: "exclamationmark.circle").font(.headline)
+            Label(error.contains("麦克风") ? "收音未启动" : "连接未完成", systemImage: "exclamationmark.circle").font(.headline)
             Text(error).font(.footnote).accessibilityIdentifier("errorMessage")
             HStack {
                 Button("重新连接") { model.start() }.disabled(model.active)
                 Spacer()
                 Button("连接诊断") { showDiagnostics = true }
             }.font(.subheadline.weight(.semibold)).frame(minHeight: 44)
-            Button("检查服务和 Key") { model.showSettings = true }
-                .font(.subheadline.weight(.semibold)).disabled(model.active)
+            if error.contains("麦克风") {
+                Button("测试本机收音") { model.testMicrophone() }
+                    .font(.subheadline.weight(.semibold)).disabled(model.active)
+            } else {
+                Button("检查服务和 Key") { model.showSettings = true }
+                    .font(.subheadline.weight(.semibold)).disabled(model.active)
+            }
         }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
             .background(VoiceTheme.surface, in: RoundedRectangle(cornerRadius: 16))
             .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.red.opacity(0.35), lineWidth: 1))
     }
     private var controls: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 4) {
             if dynamicTypeSize.isAccessibilitySize {
                 mainAction
                 HStack { micControl; Spacer(); speakerControl }
@@ -341,7 +401,7 @@ struct ContentView: View {
                     Image(systemName: "chevron.right").font(.caption2)
                 }.font(.caption).foregroundColor(.secondary).frame(minHeight: 36)
             }.disabled(model.active).accessibilityIdentifier("currentProvider")
-        }.padding(.horizontal, 22).padding(.top, 14).padding(.bottom, 8)
+        }.padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 2)
             .background(VoiceTheme.background).overlay(alignment: .top) { VoiceTheme.line.frame(height: 1) }
     }
     private var mainAction: some View {
@@ -353,7 +413,7 @@ struct ContentView: View {
                 Text(title).fontWeight(.semibold)
             }.font(.body).frame(maxWidth: .infinity, minHeight: 54)
                 .foregroundColor(VoiceTheme.onAccent)
-                .background(VoiceTheme.accent, in: RoundedRectangle(cornerRadius: 15))
+                .background(VoiceTheme.accent, in: Capsule())
         }.accessibilityLabel(title)
             .accessibilityIdentifier("mainAction").disabled(model.phase == .finishing).buttonStyle(.plain)
     }
@@ -464,7 +524,7 @@ struct ContentView: View {
                 Section {
                     Button("测试本机麦克风（不联网）") { showDiagnostics = false; model.testMicrophone() }
                         .disabled(model.active).accessibilityIdentifier("localMicTest")
-                    Text("先验证手机收音，再连接翻译服务。外放使用轮流收说避免回声；戴耳机可同时收听和说话。")
+                    Text("兼容收音时，外放会暂停上传。若外放静音包数持续增加，建议戴耳机测试连续讲话。")
                         .font(.footnote).foregroundColor(.secondary)
                 }
                 Section("当前会话") {
@@ -474,6 +534,9 @@ struct ContentView: View {
                     LabeledContentCompat("自动备用", model.automaticFallback ? "开启，最多切换一次" : "关闭")
                     LabeledContentCompat("已保存服务", model.configuredServices)
                     LabeledContentCompat("连接确认耗时", model.handshakeMilliseconds.map { "\($0) ms" } ?? "尚未就绪")
+                    if !model.volcenginePairAutomatic, let delay = model.firstTranslationDelay {
+                        LabeledContentCompat("原文完成至首条译文", String(format: "%.2f 秒", delay))
+                    }
                     LabeledContentCompat("术语数量", String(model.glossaryCount))
                     if !model.latestFailure.isEmpty { Text(model.latestFailure).font(.footnote).textSelection(.enabled) }
                     LabeledContentCompat("翻译方向", model.translationTitle)

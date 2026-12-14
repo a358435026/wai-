@@ -82,7 +82,13 @@ struct SettingsView: View {
                 }
                 Section("语音播放") {
                     Toggle("自动播放译音", isOn: $model.playbackEnabled)
-                    Text("采用官方译音。外放时轮流收说以避免回声；戴耳机可同时收听与说话。")
+                    if #unavailable(iOS 16) {
+                        Toggle("外放时优先使用系统回声消除", isOn: $model.preferEchoCancellation)
+                            .disabled(model.active).accessibilityIdentifier("preferEchoCancellation")
+                        Text("适合连续讲话。若启动时收不到声音，会自动改用兼容收音。")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Text("兼容收音或百炼多语对话在外放时会暂停上传，戴耳机可边听边说。")
                         .font(.footnote).foregroundStyle(.secondary)
                     Text("首版需保持应用在前台。进入后台或音频被中断时会结束连接；会话运行期间屏幕保持唤醒。")
                         .font(.footnote).foregroundStyle(.secondary)

@@ -5,6 +5,27 @@ import XCTest
 // handles voice boundaries, session lifetimes, replay and the audio/subtitles delivered to the UI.
 final class VolcenginePairClientTests: XCTestCase {
     @MainActor
+    func testBriefHesitationDoesNotEndTurnOrDuplicatePlayback() async throws {
+        let service = ReplayService()
+        let client = service.makePair()
+        defer { client.disconnect() }
+        try await client.connect(key: "offline", configuration: ASTConfiguration(source: "zh", target: "ar"))
+        try await waitUntil { service.events.contains { $0.event == 150 } }
+        let frames = SpokenTurn.mandarin.frames
+        for frame in frames.prefix(6) { try await client.sendAudio(frame) }
+        for _ in 0..<6 { try await client.sendAudio(Data(repeating: 0, count: PCMFramer.frameBytes)) }
+        for frame in frames.suffix(6) { try await client.sendAudio(frame) }
+        try await waitUntil { service.sessions.first?.speechFrames.count == frames.count }
+        XCTAssertFalse(service.sessions[0].receivedFinish)
+        try await client.finish()
+        try await waitUntil { service.events.contains { $0.event == 152 } }
+        XCTAssertEqual(service.sessions[0].speechFrames, frames)
+        XCTAssertEqual(service.events.filter { $0.event == 661 }.map(\.text), [SpokenTurn.mandarin.translation])
+        XCTAssertEqual(service.events.filter { $0.event == 352 }.reduce(into: Data()) { $0.append($1.audio) },
+                       SpokenTurn.mandarin.translatedAudio)
+    }
+
+    @MainActor
     func testConfirmedArabicPrefixReroutesBeforeEndOfSpeech() async throws {
         let service = ReplayService()
         let client = service.makePair()

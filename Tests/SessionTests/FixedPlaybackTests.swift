@@ -2,6 +2,19 @@ import XCTest
 @testable import Tongchuan
 
 final class FixedPlaybackTests: XCTestCase {
+    func testTailFlushedOnceAndLateTapIgnored() {
+        final class Sink: @unchecked Sendable { var packets = [Data]() }
+        let sink = Sink()
+        let stream = CapturePackets { sink.packets.append($0) }
+        let full = Data(repeating: 12, count: PCMFramer.frameBytes)
+        let tail = Data(repeating: 15, count: 1000)
+        stream.append(full + tail)
+        stream.finish()
+        stream.append(full)
+        stream.finish()
+        XCTAssertEqual(sink.packets, [full, tail])
+    }
+
     @MainActor
     func testCaptureRecoveryOrder() {
         XCTAssertEqual(InterpreterModel.captureOrder(speaker: true, modern: false), [false, true])

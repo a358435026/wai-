@@ -11,7 +11,7 @@ final class VolcenginePairClient: TranslationClient {
         let id = UUID().uuidString
         var frames: [Data] = []
         var byteCount = 0
-        var silenceBytes = 0
+        var boundary = SpeechBoundary()
         var sealed = false
         var preferredSource: String?
         var retried = false
@@ -83,7 +83,8 @@ final class VolcenginePairClient: TranslationClient {
     func sendAudio(_ pcm: Data) async throws {
         guard !closed, !stopping else { throw PairError("火山对话已结束。") }
         guard !pcm.isEmpty else { return }
-        let voiced = PCMLevel.normalized(pcm) >= 0.013
+        let level = PCMLevel.normalized(pcm)
+        let voiced = SpeechBoundary.startsSpeech(level)
         if capturing == nil && voiced {
             let turn = Turn()
             for frame in preroll { turn.append(frame) }
@@ -92,17 +93,20 @@ final class VolcenginePairClient: TranslationClient {
         }
         if let turn = capturing {
             turn.append(pcm)
-            turn.silenceBytes = voiced ? 0 : turn.silenceBytes + pcm.count
-            // Use pauses first; uninterrupted speech gets a finite cloud job
-            // without dropping the crossing sample from the recording.
-            if turn.silenceBytes >= 480 * Self.bytesPerMS ||
-                (turn.byteCount >= 8_000 * Self.bytesPerMS && turn.silenceBytes >= 160 * Self.bytesPerMS) ||
-                turn.byteCount >= 15_000 * Self.bytesPerMS {
+            var confirmedEnd: Int?
+            if turns.first === turn, let run = attempt, run.current.text.isEmpty,
+               let sentence = run.originals.last, let end = sentence.endMS,
+               let mark = sentence.text.trimmingCharacters(in: .whitespacesAndNewlines).last,
+               "。！？.!?؟".contains(mark) {
+                confirmedEnd = end - run.idleBytes / Self.bytesPerMS
+            }
+            if turn.boundary.shouldClose(level: level, bytes: pcm.count, total: turn.byteCount,
+                                         confirmedEndMS: confirmedEnd) {
                 turn.sealed = true; capturing = nil
             }
         } else {
             preroll.append(pcm)
-            if preroll.count > 3 { preroll.removeFirst() }
+            if preroll.count > 5 { preroll.removeFirst() }
             // Keep the already authenticated first socket fed while awaiting
             // first speech. Waiting turns store only their short pre-roll.
             if turns.isEmpty { attempt?.idleFrame = Data(repeating: 0, count: pcm.count) }
@@ -219,7 +223,7 @@ final class VolcenginePairClient: TranslationClient {
             if !run.current.text.isEmpty { run.originals.append(run.current); run.current = Sentence() }
         case 651: run.current.text += response.text
         case 652:
-            if run.current.text.isEmpty { run.current.text = response.text }
+            run.current.text = SubtitleCompletion.merge(run.current.text, final: response.text)
             run.current.language = response.sourceLanguage; run.current.endMS = response.endMilliseconds
             // Reroute immediately on a confirmed first source sentence, even
             // while the original speaker is continuing. No rejected PCM is played.
@@ -236,7 +240,7 @@ final class VolcenginePairClient: TranslationClient {
             if !run.translation.isEmpty { run.translations.append(run.translation); run.translation = "" }
         case 654: run.translation += response.text
         case 655:
-            if run.translation.isEmpty { run.translation = response.text }
+            run.translation = SubtitleCompletion.merge(run.translation, final: response.text)
             if !run.translation.isEmpty { run.translations.append(run.translation) }
             run.translation = ""
         case 352:

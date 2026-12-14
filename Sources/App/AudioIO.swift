@@ -14,8 +14,33 @@ enum AudioError: LocalizedError {
     }
 }
 
+// Serializes the final partial packet with a possible in-flight tap callback.
+// The continuation is nonblocking and is finished by the model after stopCapture.
+final class CapturePackets: @unchecked Sendable {
+    private let lock = NSLock()
+    private var framer = PCMFramer()
+    private var stopped = false
+    private let emit: @Sendable (Data) -> Void
+
+    init(emit: @escaping @Sendable (Data) -> Void) { self.emit = emit }
+
+    func append(_ data: Data) {
+        lock.lock(); defer { lock.unlock() }
+        guard !stopped else { return }
+        framer.append(data).forEach(emit)
+    }
+
+    func finish() {
+        lock.lock(); defer { lock.unlock() }
+        guard !stopped else { return }
+        stopped = true
+        if let last = framer.finish() { emit(last) }
+    }
+}
+
 @MainActor
 final class AudioIO {
+    private var tapPackets: CapturePackets?
     private let engine = AVAudioEngine()
     private let player = AVAudioPlayerNode()
     private var capture: PCMInputQueue?
@@ -66,7 +91,8 @@ final class AudioIO {
                   let mono = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000,
                                            channels: 1, interleaved: true),
                   let converter = AVAudioConverter(from: hardware, to: mono) else { throw AudioError.format }
-            var framer = PCMFramer()
+            let packets = CapturePackets(emit: emit)
+            tapPackets = packets
             let received = onInputBuffer
             let meter = onLevel
             input.installTap(onBus: 0, bufferSize: 1024, format: hardware) { buffer, _ in
@@ -83,7 +109,7 @@ final class AudioIO {
                 let data = Data(bytes: samples, count: Int(out.frameLength) * 2)
                 received?(data.count)
                 meter?(PCMLevel.normalized(data))
-                framer.append(data).forEach(emit)
+                packets.append(data)
             }
             echoCancelledCapture = true
         }
@@ -116,6 +142,7 @@ final class AudioIO {
 
     func stopCapture() {
         if echoCancelledCapture { engine.inputNode.removeTap(onBus: 0); echoCancelledCapture = false }
+        tapPackets?.finish(); tapPackets = nil
         capture?.stop(); capture = nil
     }
     func play(_ data: Data) throws {

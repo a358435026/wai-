@@ -46,8 +46,14 @@ public struct CaptionLane: Sendable {
         if captions.last == nil || captions.last!.final { begin() }
         captions[captions.count - 1].text += text
     }
-    public mutating func end() {
-        if !captions.isEmpty { captions[captions.count - 1].final = true }
+    public mutating func end(finalText: String = "") {
+        if captions.last?.final != false {
+            guard !finalText.isEmpty, captions.last?.text != finalText else { return }
+            begin()
+        }
+        let index = captions.count - 1
+        captions[index].text = SubtitleCompletion.merge(captions[index].text, final: finalText)
+        captions[index].final = true
     }
     // Qwen completion replaces the full item, rather than appending it twice.
     public mutating func set(id: String, text: String, final: Bool, direction: String? = nil) {

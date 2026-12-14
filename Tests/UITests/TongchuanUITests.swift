@@ -340,6 +340,8 @@ final class TongchuanUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.staticTexts["您好，我想了解这款电动车的续航和交货时间。"].waitForExistence(timeout: 10))
         let attachment = XCTAttachment(screenshot: app.screenshot())
+        XCTAssertTrue(app.staticTexts["Hello, I would like to know the range and delivery time of this electric bike."].exists)
+        XCTAssertTrue(app.buttons["voiceStatus"].exists)
         attachment.name = "Bilingual conversation"
         attachment.lifetime = .keepAlways
         add(attachment)

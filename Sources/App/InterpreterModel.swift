@@ -51,6 +51,9 @@ final class InterpreterModel: ObservableObject {
     @Published var subtitlesOnly = false {
         didSet { UserDefaults.standard.set(subtitlesOnly, forKey: "translation.subtitlesOnly") }
     }
+    @Published var preferEchoCancellation = UserDefaults.standard.bool(forKey: "capture.preferAEC") {
+        didSet { UserDefaults.standard.set(preferEchoCancellation, forKey: "capture.preferAEC") }
+    }
     @Published var micMuted = false
     @Published var playbackEnabled = true {
         didSet {
@@ -642,13 +645,15 @@ final class InterpreterModel: ObservableObject {
         case 650: source.begin(); health.sourceBegan()
         case 651: source.append(response.text)
         case 652:
-            source.end()
+            source.end(finalText: response.text)
             if source.captions.last?.text.isEmpty == false { health.sourceCompleted(at: Date()) }
         case 653: translation.begin()
         case 654:
             translation.append(response.text)
             if !response.text.isEmpty { health.translated(at: Date()); firstTranslationDelay = health.lastLatency }
-        case 655: translation.end()
+        case 655:
+            translation.end(finalText: response.text)
+            if !response.text.isEmpty { health.translated(at: Date()); firstTranslationDelay = health.lastLatency }
         case 350: skipCurrentSpeech = false
         case 352:
             receivedAudioBytes += response.audio.count
@@ -775,7 +780,7 @@ final class InterpreterModel: ObservableObject {
     private func startVerifiedCapture(run: UUID) async -> Bool {
         let speaker = AVAudioSession.sharedInstance().currentRoute.outputs.contains { $0.portType == .builtInSpeaker }
         let modern = ProcessInfo.processInfo.operatingSystemVersion.majorVersion >= 16
-        for voice in Self.captureOrder(speaker: speaker, modern: modern) {
+        for voice in Self.captureOrder(speaker: speaker, modern: modern || preferEchoCancellation) {
             guard generation == run, !Task.isCancelled else { return false }
             capturedPackets = 0; inputBuffers = 0; inputBytes = 0; captureStartupError = nil
             captureMethod = voice ? "系统回声消除收音" : "原生 PCM 录音队列"
@@ -812,10 +817,10 @@ final class InterpreterModel: ObservableObject {
         let audio = AudioIO(outputRate: provider.outputRate)
         self.audio = audio
         audio.onPlaybackChanged = { [weak self] value in
-            guard let self else { return }
+            guard let self, self.generation == run, self.captureAttempt == attempt else { return }
             self.playing = value
             if self.audio?.isSpeaker == true && (value || self.speakerHoldUntil == .distantFuture) {
-                self.speakerHoldUntil = value ? .distantFuture : Date().addingTimeInterval(0.35)
+                self.speakerHoldUntil = value ? .distantFuture : Date().addingTimeInterval(0.16)
             }
             if !value { self.outputLevel = 0 }
         }
@@ -863,7 +868,7 @@ final class InterpreterModel: ObservableObject {
                         guard self.phase == .live || self.phase == .finishing, let client = self.client else { continue }
                         if self.multilingualConversation {
                             let speaking = self.turnSpeaker.isSpeaking || audio.isPlaying
-                            if self.playing && !speaking { self.speakerHoldUntil = Date().addingTimeInterval(0.25) }
+                            if self.playing && !speaking { self.speakerHoldUntil = Date().addingTimeInterval(0.16) }
                             if self.playing != speaking { self.playing = speaking }
                         }
                         self.capturePausedForSpeaker = audio.isSpeaker && (!audio.echoCancelledCapture || self.multilingualConversation) &&
