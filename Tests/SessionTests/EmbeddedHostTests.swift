@@ -69,6 +69,10 @@ final class EmbeddedHostTests: XCTestCase {
             let panel = try XCTUnwrap(host.presentedViewController)
             XCTAssertNotNil(panel.viewIfLoaded?.window)
             XCTAssertFalse(SuishengInterpreter.present(from: panel, hostRecording: false) { XCTFail("Duplicate") })
+            // Simulate audio configuration changes without opening the mic or a cloud connection.
+            UIApplication.shared.isIdleTimerDisabled = !wasIdle
+            try session.setCategory(category == .playback ? .ambient : .playback, mode: .default, options: [])
+            XCTAssertNotEqual(session.category, category)
             if pass == 1 {
                 SuishengInterpreter.close()
                 SuishengInterpreter.close()

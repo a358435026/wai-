@@ -503,7 +503,7 @@ final class InterpreterModel: ObservableObject {
                 AVAudioSession.sharedInstance().requestRecordPermission { continuation.resume(returning: $0) }
             }
             guard self.generation == run else { return }
-            guard allowed else { self.fail("麦克风权限被拒绝。请在 iPhone 设置中允许随声同传使用麦克风。"); return }
+            guard allowed else { self.fail("麦克风权限被拒绝。请在 iPhone 设置中允许当前应用使用麦克风。"); return }
             guard await self.startVerifiedCapture(run: run) else { return }
             self.phase = .live; self.status = "本机收音测试中 · 不联网"
             UIApplication.shared.isIdleTimerDisabled = true
@@ -573,7 +573,7 @@ final class InterpreterModel: ObservableObject {
                 }
             }
             guard self.generation == run && !Task.isCancelled else { return }
-            guard allowed else { self.fail("麦克风权限未开启。请在 iPhone 设置中允许随声同传使用麦克风。"); return }
+            guard allowed else { self.fail("麦克风权限未开启。请在 iPhone 设置中允许当前应用使用麦克风。"); return }
             self.status = "正在准备麦克风"
             guard await self.startVerifiedCapture(run: run) else { return }
             self.status = "正在连接\(self.provider.title)"

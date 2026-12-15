@@ -64,6 +64,7 @@ private final class InterpreterPanel: UIViewController {
     private let category = AVAudioSession.sharedInstance().category
     private let mode = AVAudioSession.sharedInstance().mode
     private let options = AVAudioSession.sharedInstance().categoryOptions
+    private let bufferDuration = AVAudioSession.sharedInstance().preferredIOBufferDuration
     private var closed = false
     private var closing = false
 
@@ -105,6 +106,9 @@ private final class InterpreterPanel: UIViewController {
         if session.category != category || session.mode != mode || session.categoryOptions != options {
             // The host decides when to reactivate capture in onClose.
             try? session.setCategory(category, mode: mode, options: options)
+        }
+        if bufferDuration > 0, session.preferredIOBufferDuration != bufferDuration {
+            try? session.setPreferredIOBufferDuration(bufferDuration)
         }
     }
 
