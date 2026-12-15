@@ -9,6 +9,9 @@ settings:
     TARGETED_DEVICE_FAMILY: '1,2'
     MARKETING_VERSION: '0.6.1'
     CURRENT_PROJECT_VERSION: '37'
+packages:
+  SuishengKit:
+    path: Sources
 targets:
   Tongchuan:
     type: application
@@ -36,6 +39,8 @@ targets:
     sources: Tests/SessionTests
     dependencies:
       - target: Tongchuan
+      - package: SuishengKit
+        product: SuishengKit
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

@@ -2,7 +2,18 @@ import SwiftUI
 
 @MainActor
 struct ContentView: View {
+    #if SUISHENG_EMBEDDED
+    @ObservedObject var model: InterpreterModel
+    let closePanel: () -> Void
+    @State private var confirmExit = false
+
+    init(model: InterpreterModel, closePanel: @escaping () -> Void) {
+        self.model = model
+        self.closePanel = closePanel
+    }
+    #else
     @StateObject private var model = InterpreterModel()
+    #endif
     @State private var showCaptions = true
     @State private var following = true
     @State private var showScenes = false
@@ -139,6 +150,19 @@ struct ContentView: View {
 
     private var toolbar: some View {
         HStack {
+            #if SUISHENG_EMBEDDED
+            Button {
+                if model.active { confirmExit = true } else { closePanel() }
+            } label: {
+                Image(systemName: "xmark").frame(width: 44, height: 44)
+            }
+            .accessibilityIdentifier("exitInterpreter")
+            .accessibilityLabel("关闭随声同传")
+            .alert("结束同传并返回？", isPresented: $confirmExit) {
+                Button("结束并返回", role: .destructive, action: closePanel)
+                Button("继续同传", role: .cancel) {}
+            } message: { Text("将停止录音和播报，未完成的翻译及当前字幕不会保留。") }
+            #endif
             Text("随声同传").font(.title2.weight(.bold))
             Spacer()
             Button { showCaptions.toggle() } label: {

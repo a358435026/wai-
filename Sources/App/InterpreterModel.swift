@@ -3,6 +3,12 @@ import Combine
 import Foundation
 import UIKit
 
+#if SUISHENG_EMBEDDED
+private let preferencePrefix = "app.tongchuan.embedded."
+#else
+private let preferencePrefix = ""
+#endif
+
 enum LanguageField: String, Identifiable, Hashable {
     case source, target
     var id: Self { self }
@@ -33,8 +39,8 @@ final class InterpreterModel: ObservableObject {
     @Published private(set) var targetCode = "en"
     @Published private(set) var bidirectional = false
     @Published private(set) var volcenginePairAutomatic = false
-    @Published private(set) var multilingualConversation = UserDefaults.standard.bool(forKey: "routing.multilingual") {
-        didSet { UserDefaults.standard.set(multilingualConversation, forKey: "routing.multilingual") }
+    @Published private(set) var multilingualConversation = UserDefaults.standard.bool(forKey: "\(preferencePrefix)routing.multilingual") {
+        didSet { UserDefaults.standard.set(multilingualConversation, forKey: "\(preferencePrefix)routing.multilingual") }
     }
     @Published private(set) var conversationNotice = ""
     private var turnTranslator: BailianTextTranslation?
@@ -49,10 +55,10 @@ final class InterpreterModel: ObservableObject {
     private var finalizedTurns: Set<String> = []
     private let turnSpeaker = AVSpeechSynthesizer()
     @Published var subtitlesOnly = false {
-        didSet { UserDefaults.standard.set(subtitlesOnly, forKey: "translation.subtitlesOnly") }
+        didSet { UserDefaults.standard.set(subtitlesOnly, forKey: "\(preferencePrefix)translation.subtitlesOnly") }
     }
     @Published var preferEchoCancellation = InterpreterModel.prefersEchoCancellation(in: .standard) {
-        didSet { UserDefaults.standard.set(preferEchoCancellation, forKey: "capture.preferAEC") }
+        didSet { UserDefaults.standard.set(preferEchoCancellation, forKey: "\(preferencePrefix)capture.preferAEC") }
     }
     @Published var micMuted = false
     @Published var playbackEnabled = true {
@@ -67,34 +73,34 @@ final class InterpreterModel: ObservableObject {
         }
     }
     @Published private(set) var provider: TranslationProvider = .volcengine
-    @Published private(set) var listenChinese = UserDefaults.standard.bool(forKey: "listening.chinese") {
-        didSet { UserDefaults.standard.set(listenChinese, forKey: "listening.chinese") }
+    @Published private(set) var listenChinese = UserDefaults.standard.bool(forKey: "\(preferencePrefix)listening.chinese") {
+        didSet { UserDefaults.standard.set(listenChinese, forKey: "\(preferencePrefix)listening.chinese") }
     }
-    @Published var deferChineseSpeech = UserDefaults.standard.bool(forKey: "listening.deferSpeech") {
-        didSet { UserDefaults.standard.set(deferChineseSpeech, forKey: "listening.deferSpeech") }
+    @Published var deferChineseSpeech = UserDefaults.standard.bool(forKey: "\(preferencePrefix)listening.deferSpeech") {
+        didSet { UserDefaults.standard.set(deferChineseSpeech, forKey: "\(preferencePrefix)listening.deferSpeech") }
     }
-    @Published var bailianHost = UserDefaults.standard.string(forKey: "bailian.host") ?? "" {
-        didSet { UserDefaults.standard.set(bailianHost, forKey: "bailian.host") }
+    @Published var bailianHost = UserDefaults.standard.string(forKey: "\(preferencePrefix)bailian.host") ?? "" {
+        didSet { UserDefaults.standard.set(bailianHost, forKey: "\(preferencePrefix)bailian.host") }
     }
     @Published var keySaved = false
     @Published var showSettings = false
-    @Published var automaticFallback = UserDefaults.standard.object(forKey: "routing.automatic") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(automaticFallback, forKey: "routing.automatic") }
+    @Published var automaticFallback = UserDefaults.standard.object(forKey: "\(preferencePrefix)routing.automatic") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(automaticFallback, forKey: "\(preferencePrefix)routing.automatic") }
     }
-    @Published var backupSource = UserDefaults.standard.string(forKey: "routing.source") ?? "zh" {
-        didSet { UserDefaults.standard.set(backupSource, forKey: "routing.source") }
+    @Published var backupSource = UserDefaults.standard.string(forKey: "\(preferencePrefix)routing.source") ?? "zh" {
+        didSet { UserDefaults.standard.set(backupSource, forKey: "\(preferencePrefix)routing.source") }
     }
-    @Published var terminologyEnabled = UserDefaults.standard.object(forKey: "terms.enabled") as? Bool ?? true {
-        didSet { UserDefaults.standard.set(terminologyEnabled, forKey: "terms.enabled") }
+    @Published var terminologyEnabled = UserDefaults.standard.object(forKey: "\(preferencePrefix)terms.enabled") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(terminologyEnabled, forKey: "\(preferencePrefix)terms.enabled") }
     }
-    @Published var customTerms = UserDefaults.standard.string(forKey: "terms.text") ?? "" {
-        didSet { UserDefaults.standard.set(customTerms, forKey: "terms.text") }
+    @Published var customTerms = UserDefaults.standard.string(forKey: "\(preferencePrefix)terms.text") ?? "" {
+        didSet { UserDefaults.standard.set(customTerms, forKey: "\(preferencePrefix)terms.text") }
     }
-    @Published var termsSource = UserDefaults.standard.string(forKey: "terms.source") ?? "zh" {
-        didSet { UserDefaults.standard.set(termsSource, forKey: "terms.source") }
+    @Published var termsSource = UserDefaults.standard.string(forKey: "\(preferencePrefix)terms.source") ?? "zh" {
+        didSet { UserDefaults.standard.set(termsSource, forKey: "\(preferencePrefix)terms.source") }
     }
-    @Published var termsTarget = UserDefaults.standard.string(forKey: "terms.target") ?? "en" {
-        didSet { UserDefaults.standard.set(termsTarget, forKey: "terms.target") }
+    @Published var termsTarget = UserDefaults.standard.string(forKey: "\(preferencePrefix)terms.target") ?? "en" {
+        didSet { UserDefaults.standard.set(termsTarget, forKey: "\(preferencePrefix)terms.target") }
     }
     @Published private(set) var switchNotice = ""
     @Published private(set) var latestFailure = ""
@@ -250,8 +256,8 @@ final class InterpreterModel: ObservableObject {
             return
         }
         if !listenChinese {
-            UserDefaults.standard.set(provider.rawValue, forKey: "listening.replyProvider")
-            UserDefaults.standard.set(targetCode, forKey: "listening.replyTarget")
+            UserDefaults.standard.set(provider.rawValue, forKey: "\(preferencePrefix)listening.replyProvider")
+            UserDefaults.standard.set(targetCode, forKey: "\(preferencePrefix)listening.replyTarget")
         }
         multilingualConversation = false
         selectProvider(.bailian, preserveCaptions: true)
@@ -265,11 +271,11 @@ final class InterpreterModel: ObservableObject {
         guard !active else { return }
         listenChinese = false
         let defaults = UserDefaults.standard
-        if let saved = defaults.string(forKey: "listening.replyProvider"), let previous = TranslationProvider(rawValue: saved) {
+        if let saved = defaults.string(forKey: "\(preferencePrefix)listening.replyProvider"), let previous = TranslationProvider(rawValue: saved) {
             selectProvider(previous, preserveCaptions: true)
         }
         if provider == .volcengine { selectSource("zh") }
-        selectTarget(defaults.string(forKey: "listening.replyTarget") ?? "en")
+        selectTarget(defaults.string(forKey: "\(preferencePrefix)listening.replyTarget") ?? "en")
     }
     func requestLanguageChange(_ field: LanguageField, code: String) {
         guard !localTest else { return }
@@ -311,7 +317,7 @@ final class InterpreterModel: ObservableObject {
     func selectVolcenginePairConversation() {
         guard !active else { return }
         let previous = selectedVolcenginePartner?.id ?? targetCode
-        let saved = UserDefaults.standard.string(forKey: "routing.lastFirePartner")
+        let saved = UserDefaults.standard.string(forKey: "\(preferencePrefix)routing.lastFirePartner")
         let partner = [previous, saved].compactMap { $0 }.first { code in
             code != "en" && Self.pairPartners.contains { $0.id == code }
         } ?? "ar"
@@ -325,11 +331,11 @@ final class InterpreterModel: ObservableObject {
         sourceCode = "zh"; targetCode = partner
         bidirectional = partner == "en"
         volcenginePairAutomatic = !bidirectional
-        UserDefaults.standard.set(false, forKey: "routing.fireExplicitFixed")
-        if volcenginePairAutomatic { UserDefaults.standard.set(partner, forKey: "routing.lastFirePartner") }
+        UserDefaults.standard.set(false, forKey: "\(preferencePrefix)routing.fireExplicitFixed")
+        if volcenginePairAutomatic { UserDefaults.standard.set(partner, forKey: "\(preferencePrefix)routing.lastFirePartner") }
     }
     private func restoreAutomaticPartnerIfPreferred() {
-        guard !UserDefaults.standard.bool(forKey: "routing.fireExplicitFixed"),
+        guard !UserDefaults.standard.bool(forKey: "\(preferencePrefix)routing.fireExplicitFixed"),
               let partner = selectedVolcenginePartner, partner.id != "en" else { return }
         setAutomaticPartner(partner.id)
     }
@@ -345,22 +351,22 @@ final class InterpreterModel: ObservableObject {
         guard !active else { return }
         bidirectional = false
         volcenginePairAutomatic = false
-        if provider == .volcengine { UserDefaults.standard.set(true, forKey: "routing.fireExplicitFixed") }
+        if provider == .volcengine { UserDefaults.standard.set(true, forKey: "\(preferencePrefix)routing.fireExplicitFixed") }
         multilingualConversation = false
         listenChinese = false
         persistLanguages()
     }
     private func persistLanguages() {
-        UserDefaults.standard.set(sourceCode, forKey: "translation.\(provider.rawValue).source")
-        UserDefaults.standard.set(targetCode, forKey: "translation.\(provider.rawValue).target")
-        if provider == .volcengine { UserDefaults.standard.set(bidirectional, forKey: "routing.fireBilingual") }
+        UserDefaults.standard.set(sourceCode, forKey: "\(preferencePrefix)translation.\(provider.rawValue).source")
+        UserDefaults.standard.set(targetCode, forKey: "\(preferencePrefix)translation.\(provider.rawValue).target")
+        if provider == .volcengine { UserDefaults.standard.set(bidirectional, forKey: "\(preferencePrefix)routing.fireBilingual") }
     }
     func selectProvider(_ value: TranslationProvider, preserveCaptions: Bool = false) {
         guard !active, value != provider else { return }
         listenChinese = false
         multilingualConversation = false
         provider = value
-        UserDefaults.standard.set(value.rawValue, forKey: "translation.provider")
+        UserDefaults.standard.set(value.rawValue, forKey: "\(preferencePrefix)translation.provider")
         restoreLanguages(); keySaved = KeychainStore.read(provider: provider) != nil
         if !preserveCaptions { clearCaptions() }
     }
@@ -368,33 +374,33 @@ final class InterpreterModel: ObservableObject {
         let defaults = UserDefaults.standard
         if provider == .bailian {
             sourceCode = "bailian-auto"
-            let saved = defaults.string(forKey: "translation.bailian.target") ?? "en"
+            let saved = defaults.string(forKey: "\(preferencePrefix)translation.bailian.target") ?? "en"
             targetCode = BailianLanguages.target(saved) != nil ? saved : "en"
         } else {
-            let input = defaults.string(forKey: "translation.volcengine.source") ?? defaults.string(forKey: "translation.source") ?? "zh"
-            let output = defaults.string(forKey: "translation.volcengine.target") ?? defaults.string(forKey: "translation.target") ?? "en"
+            let input = defaults.string(forKey: "\(preferencePrefix)translation.volcengine.source") ?? defaults.string(forKey: "\(preferencePrefix)translation.source") ?? "zh"
+            let output = defaults.string(forKey: "\(preferencePrefix)translation.volcengine.target") ?? defaults.string(forKey: "\(preferencePrefix)translation.target") ?? "en"
             sourceCode = ASTLanguages.validationError(source: input, target: output) == nil ? input : "zh"
             targetCode = ASTLanguages.validationError(source: input, target: output) == nil ? output : "en"
         }
         bidirectional = provider == .volcengine && sourceCode == "zh" && targetCode == "en"
-            && (defaults.object(forKey: "routing.fireBilingual") as? Bool ?? true)
+            && (defaults.object(forKey: "\(preferencePrefix)routing.fireBilingual") as? Bool ?? true)
         volcenginePairAutomatic = false
         restoreAutomaticPartnerIfPreferred()
     }
     init() {
-        provider = TranslationProvider(rawValue: UserDefaults.standard.string(forKey: "translation.provider") ?? "") ?? .volcengine
+        provider = TranslationProvider(rawValue: UserDefaults.standard.string(forKey: "\(preferencePrefix)translation.provider") ?? "") ?? .volcengine
         restoreLanguages()
         if provider != .bailian || targetCode != "zh" { listenChinese = false }
         if provider != .bailian || !BailianTextTranslation.replyCodes.contains(targetCode) { multilingualConversation = false }
         keySaved = KeychainStore.read(provider: provider) != nil
-        subtitlesOnly = UserDefaults.standard.bool(forKey: "translation.subtitlesOnly")
+        subtitlesOnly = UserDefaults.standard.bool(forKey: "\(preferencePrefix)translation.subtitlesOnly")
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("--ui-reset-languages") {
             provider = .volcengine; sourceCode = "zh"; targetCode = "en"; subtitlesOnly = false
             listenChinese = false
             bidirectional = false
             volcenginePairAutomatic = false
-            UserDefaults.standard.removeObject(forKey: "routing.fireExplicitFixed")
+            UserDefaults.standard.removeObject(forKey: "\(preferencePrefix)routing.fireExplicitFixed")
             multilingualConversation = false
             keySaved = KeychainStore.read(provider: provider) != nil
         }
@@ -631,7 +637,7 @@ final class InterpreterModel: ObservableObject {
             deadlineTask?.cancel()
             handshakeMilliseconds = Int(Date().timeIntervalSince(connectionStarted) * 1000)
             persistLanguages()
-            if automaticFallback { UserDefaults.standard.set(provider.rawValue, forKey: "translation.provider") }
+            if automaticFallback { UserDefaults.standard.set(provider.rawValue, forKey: "\(preferencePrefix)translation.provider") }
             if !pendingSwitchReason.isEmpty { switchNotice = pendingSwitchReason + " 已连接；切换期间请重说最后一句。" }
             phase = .live; status = "正在聆听"
             lastCapture = Date()
@@ -831,7 +837,7 @@ final class InterpreterModel: ObservableObject {
     }
 
     nonisolated static func prefersEchoCancellation(in defaults: UserDefaults) -> Bool {
-        defaults.object(forKey: "capture.preferAEC") as? Bool ?? true
+        defaults.object(forKey: "\(preferencePrefix)capture.preferAEC") as? Bool ?? true
     }
 
     nonisolated static func captureOrder(preferEchoCancellation: Bool) -> [Bool] {
@@ -1014,6 +1020,16 @@ final class InterpreterModel: ObservableObject {
     func fail(_ message: String) {
         cleanup(); errorMessage = message; status = "连接已停止"
     }
+    #if SUISHENG_EMBEDDED
+    func releaseForHost() {
+        pendingLanguageChange = nil
+        pendingListeningChange = false
+        chineseReader.stopSpeaking(at: .immediate)
+        cleanup()
+        clearCaptions()
+    }
+    #endif
+
     private func cleanup() {
         pendingVolcengineSwap = false
         sessionOutputMode = nil
