@@ -78,6 +78,13 @@ public struct ASTConfiguration: Equatable, Sendable {
     public var ttsResource: String
     public var glossary: [String: String]
     public var mode: ASTMode
+    public var detectSourceLanguage = false
+    public var useGlossaryForRecognition = false
+    public var recognitionHints: [String] {
+        guard useGlossaryForRecognition else { return [] }
+        let terms = source == "zhen" ? Set(glossary.keys).union(glossary.values) : Set(glossary.keys)
+        return terms.filter { (2...32).contains($0.count) && !$0.contains(where: { $0.isNewline }) }.sorted()
+    }
     public init(source: String = "zh", target: String = "en", speaker: String = "", ttsResource: String = "",
                 mode: ASTMode = .speechToSpeech, glossary: [String: String] = [:]) {
         self.source = source; self.target = target; self.speaker = speaker; self.ttsResource = ttsResource
@@ -92,12 +99,18 @@ public enum ASTRequest {
         let target = ProtoWire.string(4, "pcm") + ProtoWire.int(7, 16000)
         var params = ProtoWire.string(1, configuration.mode.rawValue) + ProtoWire.string(2, configuration.source)
         params += ProtoWire.string(3, configuration.target)
+        if configuration.detectSourceLanguage { params += ProtoWire.int(6, 1) }
         if !configuration.speaker.isEmpty { params += ProtoWire.string(4, configuration.speaker) }
         if !configuration.ttsResource.isEmpty { params += ProtoWire.string(8, configuration.ttsResource) }
         if !configuration.glossary.isEmpty {
             // Official ReqParams.corpus=100; Corpus.glossary_list=10 (not request field3).
-            let entries = configuration.glossary.sorted { $0.key < $1.key }.reduce(into: Data()) { data, term in
+            var entries = configuration.glossary.sorted { $0.key < $1.key }.reduce(into: Data()) { data, term in
                 data += ProtoWire.bytes(10, ProtoWire.string(1, term.key) + ProtoWire.string(2, term.value))
+            }
+            // Corpus.hot_words_list is a repeated string (field 9). Derive it
+            // after the pair client reverses the dictionary for incoming speech.
+            for term in configuration.recognitionHints {
+                entries += ProtoWire.string(9, term)
             }
             params += ProtoWire.bytes(100, entries)
         }
@@ -121,9 +134,14 @@ public struct ASTResponse: Equatable, Sendable {
     public let sessionID: String
     public var captionID: String = ""
     public var final: Bool = false
-    public init(event: Int, text: String = "", audio: Data = Data(), captionID: String = "", final: Bool = false) {
+    public var sourceLanguage: String?
+    public var startMilliseconds: Int?
+    public var endMilliseconds: Int?
+    public init(event: Int, text: String = "", audio: Data = Data(), captionID: String = "",
+                final: Bool = false, sourceLanguage: String? = nil) {
         self.event = event; self.text = text; self.audio = audio
         self.captionID = captionID; self.final = final
+        self.sourceLanguage = sourceLanguage
         statusCode = 0; message = ""; sessionID = ""
     }
     public init(data: Data) throws {
@@ -138,6 +156,9 @@ public struct ASTResponse: Equatable, Sendable {
         }
         event = eventValue
         text = try string(bytes(4)); audio = bytes(3)
+        sourceLanguage = try fields.last { $0.number == 10 }?.bytes.map { try string($0) }
+        startMilliseconds = fields.last { $0.number == 5 }?.integer.flatMap { Int(exactly: $0) }
+        endMilliseconds = fields.last { $0.number == 6 }?.integer.flatMap { Int(exactly: $0) }
         let meta = try ProtoWire.decode(bytes(1))
         statusCode = Int(Int32(truncatingIfNeeded: meta.last { $0.number == 3 }?.integer ?? 0))
         message = try string(meta.last { $0.number == 4 }?.bytes ?? Data())

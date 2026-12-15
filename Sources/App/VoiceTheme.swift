@@ -5,6 +5,7 @@ enum VoiceTheme {
     static let ink = Color.primary
     static let muted = Color.secondary
     static let accent = adaptive(light: 0x7652D6, dark: 0xB8A5F5)
+    static let incoming = adaptive(light: 0x096C62, dark: 0x83DED0)
     static let background = adaptive(light: 0xF7F5FC, dark: 0x17151F)
     static let surface = adaptive(light: 0xFFFFFF, dark: 0x25212F)
     static let soft = adaptive(light: 0xEEE8FB, dark: 0x332A47)

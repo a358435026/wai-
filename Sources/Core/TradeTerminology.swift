@@ -8,6 +8,7 @@ public enum TradeTerminology {
     // Order matters: for auto detection, retain core terms in every source language first.
     private static let rows = [
         ["电动车", "electric vehicle", "veículo elétrico", "vehículo eléctrico"],
+        ["电动三轮车", "electric tricycle", "triciclo elétrico", "triciclo eléctrico"],
         ["电动自行车", "electric bicycle", "bicicleta elétrica", "bicicleta eléctrica"],
         ["电动摩托车", "electric motorcycle", "motociclo elétrico", "motocicleta eléctrica"],
         ["锂离子电池", "lithium-ion battery", "bateria de iões de lítio", "batería de iones de litio"],
@@ -37,6 +38,7 @@ public enum TradeTerminology {
         ["付款条件", "payment terms", "condições de pagamento", "condiciones de pago"],
         ["报价单", "quotation", "orçamento", "cotización"],
         ["原产地证", "certificate of origin", "certificado de origem", "certificado de origen"],
+        ["船上交货", "FOB", "FOB", "FOB"],
         ["工厂交货", "EXW", "EXW", "EXW"],
         ["货交承运人", "FCA", "FCA", "FCA"],
         ["运费付至", "CPT", "CPT", "CPT"],
@@ -45,7 +47,6 @@ public enum TradeTerminology {
         ["卸货地交货", "DPU", "DPU", "DPU"],
         ["完税后交货", "DDP", "DDP", "DDP"],
         ["船边交货", "FAS", "FAS", "FAS"],
-        ["船上交货", "FOB", "FOB", "FOB"],
         ["成本加运费", "CFR", "CFR", "CFR"],
         ["成本保险费加运费", "CIF", "CIF", "CIF"],
         ["信用证", "letter of credit", "carta de crédito", "carta de crédito"],
@@ -86,6 +87,22 @@ public enum TradeTerminology {
         ["收货人", "consignee", "consignatário", "consignatario"],
         ["索赔", "claim", "reclamação", "reclamación"]
     ]
+    // Keep this pair separate so other automatic dictionaries retain their
+    // established language priority and the same 100-entry budget.
+    private static let arabic: [String: String] = [
+        "电动车": "مركبة كهربائية", "电动自行车": "دراجة كهربائية",
+        "电动三轮车": "دراجة كهربائية ثلاثية العجلات", "电动摩托车": "دراجة نارية كهربائية",
+        "锂离子电池": "بطارية ليثيوم أيون", "电池容量": "سعة البطارية",
+        "额定功率": "القدرة الاسمية", "峰值功率": "القدرة القصوى",
+        "续航里程": "مدى السير", "无刷电机": "محرك بدون فرش",
+        "充电器": "شاحن", "碟刹": "فرامل قرصية", "备件": "قطع الغيار",
+        "最小起订量": "الحد الأدنى لكمية الطلب", "交货期": "مدة التسليم",
+        "样品费": "رسوم العينة", "质保期": "فترة الضمان", "装箱单": "قائمة التعبئة",
+        "商业发票": "فاتورة تجارية", "提单": "بوليصة الشحن", "海运费": "تكلفة الشحن البحري",
+        "清关": "التخليص الجمركي", "目的港": "ميناء الوصول", "付款条件": "شروط الدفع",
+        "报价单": "عرض سعر", "原产地证": "شهادة المنشأ", "单价": "سعر الوحدة",
+        "售后服务": "خدمة ما بعد البيع", "预付款": "دفعة مقدمة", "信用证": "اعتماد مستندي"
+    ]
     private static let maximumSessionTerms = 100
     private static let codes = ["zh", "en", "pt", "es"]
 
@@ -94,6 +111,15 @@ public enum TradeTerminology {
     }
 
     private static func addPreset(to custom: [String: String], source: String, target: String) -> [String: String] {
+        if (source == "zh" && target == "ar") || (source == "ar" && target == "zh") {
+            var result = custom
+            for (zh, ar) in arabic.sorted(by: { $0.key < $1.key }) {
+                guard result.count < maximumSessionTerms else { break }
+                let key = source == "zh" ? zh : ar
+                if result[key] == nil { result[key] = source == "zh" ? ar : zh }
+            }
+            return result
+        }
         guard let output = codes.firstIndex(of: target) else { return custom }
         let inputs = source == "bailian-auto" ? codes : source == "auto" ? ["zh", "en"] : [source]
         let indices = inputs.compactMap { codes.firstIndex(of: $0) }.filter { $0 != output }
