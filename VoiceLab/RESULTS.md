@@ -26,6 +26,18 @@ This is module/CI evidence only. It is not World Freetalk host evidence, not a r
 - This was a branch-only manual-style tag trigger because GitHub enumerates `workflow_dispatch` workflows from the default branch. After merge to `main`, the workflow also supports normal manual `workflow_dispatch`.
 - TTS credentials are not configured; no online TTS result exists yet.
 
+### System voice reference workflow — partial
+
+- Workflow: [System voice reference](https://github.com/a358435026/wai-/actions/runs/49793781738)
+- Commit: `7f6ba8d`
+- Artifact: `system-voice-reference` (ID 16997346768; upload digest `59e7fbc76529041ed26e0aedddf37d2057c6b6c2e8a2dd2ca92f8295249c3ae4`)
+- Rendered on macOS runner:
+  - zh_CN `Tingting`: task Chinese sentence, 16 kHz mono, 7.9051 s, -18.3 LUFS / -3.3 dBFS sample peak.
+  - en_US `Samantha`: task English sentence, 16 kHz mono, 1.2884 s, -14.7 LUFS / -3.6 dBFS sample peak.
+  - ur_PK and ar_SA: **not run**, `not_run_missing_locale_voice`; no audio generated.
+- This is a macOS `say` reference for same Apple TTS engine family. It is **not** the iPhone's actual local path and cannot identify the host's actual voice. The 2:52 host recording segments are not these test texts.
+- Not used as a substitute for a real host capture or external microphone measurement.
+
 ## Offline module measurements
 
 Selected measurements from the successful run (all inputs are synthetic speech-like PCM, 16 kHz or 48 kHz):

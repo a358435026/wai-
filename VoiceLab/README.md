@@ -4,13 +4,14 @@
 
 ## 当前状态（2026-12-16）
 
-- Swift 模块、离线 CLI、离线回归脚本、TTS 2.0/3.0 测试客户端和两个 GitHub Actions 工作流已经推送在分支 `codex/voice-acceptance`。
+- Swift 模块、离线 CLI、离线回归脚本、TTS 2.0/3.0 测试客户端和三个 GitHub Actions 工作流已经推送在分支 `codex/voice-acceptance`。
 - **离线 GitHub Actions 已成功运行**：[run 49770118014](https://github.com/a358435026/wai-/actions/runs/49770118014)，代码提交 `809649c3fcaef8b5fc368a3dd02e982303649b51`。12 个 Swift 测试、3 个 Python loopback mock 测试通过，iOS framework 编译通过；19 个离线回归场景完成，最大 DSP P95 **0.348342 ms**。详见 [RESULTS.md](RESULTS.md)。
+- **系统语音参考部分运行**：[run 49793781738](https://github.com/a358435026/wai-/actions/runs/49793781738)，提交 `7f6ba8d`。macOS runner 只有 `Tingting`（zh_CN）和 `Samantha`（en_US）并成功渲染；`ur_PK`/`ar_SA` 没有 locale voice，明确记为 `not_run_missing_locale_voice`。这是 macOS 系统语音参考，不是 iPhone App local 路径捕获。
 - **Swift 模块由 macOS Actions 编译验证**；本机是 Windows，没有 Swift/Xcode。
 - **独立豆包 TTS 尚未在线验证**：GitHub Actions Secrets 中没有 TTS Key；`not_run_missing_credentials` 是当前预期状态。云端分支已用无凭据方式验证过，见 [RESULTS.md](RESULTS.md)。
-- **World Freetalk 实际播放路径尚未取得**：宿主没有源码；设备侧应用数据访问受 System/TrollStore 安装形态限制；还需要运行时日志或诊断包。
-- **原音色、盲听样本和真机外放录音尚未取得**；约 1 米的外部麦克风也没有。
-- 因此本工程目前没有任何“已达到豆包效果”“推荐默认音色”或真实扬声器测量结论。
+- **World Freetalk 实际播放路径尚未取得**：宿主没有源码；设备侧应用数据访问受 System/TrollStore 安装形态限制；还需要运行时日志或诊断包。宿主侧本地测试包不在此模块仓库中。
+- **真机本机音色、完整盲听样本和外部扬声器录音尚未取得**；目前只有 macOS 版 zh/en 系统参考和本地 server TTS 样本，约 1 米的外部麦克风也没有。
+- 因此本工程目前没有任何“已达到豆包效果”或真实扬声器测量结论；推荐音色需要实际试听确认。
 
 ## 模块内容
 
@@ -127,6 +128,7 @@ python3 -m venv "$TMPDIR/voicelab-venv"
 
 - `.github/workflows/voice-lab.yml`：每次 push/PR 运行 Swift 模块测试、iOS 模拟器 framework 编译（验证 `AVAudioSessionRouteMonitor` 的 iOS 分支）、loopback TTS 协议 mock、离线音频回归并上传 WAV/JSON。无任何 Secrets。
 - `.github/workflows/voice-cloud.yml`：优先使用手动 `workflow_dispatch`，使用 GitHub Secrets，受调用/字符预算限制，上传候选 WAV、报告和测量表。缺少凭据时脚本写明 `not_run_missing_credentials` 且不发起网络请求。GitHub 只在默认分支枚举 `workflow_dispatch` 工作流；在隔离分支合并前，仓库写入者可以显式创建并推送 `voice-cloud-test-*` 标签来触发同一条受信任、受预算限制的流程，合并到 main 后仍优先使用 `workflow_dispatch`。
+- `.github/workflows/system-voice-reference.yml`：在 macOS runner 上用系统 `say` 渲染固定测试文本的中/英/乌/阿参考；实际 runner 只有 zh/en 声音，乌/阿明确标记未运行。它只提供同引擎参考，不替代 iPhone 本机捕获。
 - 现有 `.github/workflows/ios.yml` 不变，继续在同一分支上做 iOS 归档构建、模拟器 UI 测试。它覆盖“macOS runner 编译 iOS 工程、跑模拟器”的要求。`VoiceLab` 的 framework 构建是模块编译检查，并不会冒充宿主或独立 App 的模拟器 UI 测试。
 - 仓库是公开的；本模块不提交 IPA、World Freetalk 原始录音、私人对话、Key 或签名材料。
 
