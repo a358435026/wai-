@@ -4,10 +4,10 @@
 
 ## 当前状态（2026-12-16）
 
-- Swift 模块、离线 CLI、离线回归脚本、TTS 2.0/3.0 测试客户端和两个 GitHub Actions 工作流已经准备在本地分支 `codex/voice-acceptance`。
-- **GitHub Actions 尚未运行**：本机 `gh` 未登录，分支还没有 push。
-- **Swift 模块尚未在本机编译**：本机是 Windows，没有 Swift/Xcode；编译和测试需要 macOS runner。Python 的本地 loopback TTS mock 测试已通过。
-- **独立豆包 TTS 尚未在线验证**：没有 GitHub Actions Secrets，也没有调用收费服务。`not_run_missing_credentials` 是预期状态。
+- Swift 模块、离线 CLI、离线回归脚本、TTS 2.0/3.0 测试客户端和两个 GitHub Actions 工作流已经推送在分支 `codex/voice-acceptance`。
+- **离线 GitHub Actions 已成功运行**：[run 49770118014](https://github.com/a358435026/wai-/actions/runs/49770118014)，代码提交 `809649c3fcaef8b5fc368a3dd02e982303649b51`。12 个 Swift 测试、3 个 Python loopback mock 测试通过，iOS framework 编译通过；19 个离线回归场景完成，最大 DSP P95 **0.348342 ms**。详见 [RESULTS.md](RESULTS.md)。
+- **Swift 模块由 macOS Actions 编译验证**；本机是 Windows，没有 Swift/Xcode。
+- **独立豆包 TTS 尚未在线验证**：GitHub Actions Secrets 中没有 TTS Key；`not_run_missing_credentials` 是当前预期状态。云端分支已用无凭据方式验证过，见 [RESULTS.md](RESULTS.md)。
 - **World Freetalk 实际播放路径尚未取得**：宿主没有源码；设备侧应用数据访问受 System/TrollStore 安装形态限制；还需要运行时日志或诊断包。
 - **原音色、盲听样本和真机外放录音尚未取得**；约 1 米的外部麦克风也没有。
 - 因此本工程目前没有任何“已达到豆包效果”“推荐默认音色”或真实扬声器测量结论。
@@ -38,6 +38,7 @@ VoiceLab/
     test_tts_clients.py             本地 loopback mock 测试
   Fixtures/test_sentences.json      公开合成测试句
   Docs/host_trace_schema.md         宿主运行时逐句追踪字段（待宿主/诊断包生成）
+  RESULTS.md                        已运行的模块/CI 证据与未验证项
 ```
 
 ## 清晰度/外放模块
