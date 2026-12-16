@@ -1,0 +1,78 @@
+name: VoiceLab offline module regression
+
+on:
+  push:
+    branches: [main, 'codex/**']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: voice-lab-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Record toolchain
+        run: |
+          uname -a
+          swift --version
+          xcodebuild -version
+          python3 --version
+
+      - name: Build and test VoiceLab module
+        working-directory: VoiceLab
+        run: |
+          swift test
+          swift build -c release
+
+      - name: Compile the iOS-only route observer for simulator
+        working-directory: VoiceLab
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          xcodegen generate
+          xcodebuild build \
+            -project VoiceLabFramework.xcodeproj \
+            -scheme VoiceLabCore \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Prepare Python protocol tools
+        run: |
+          python3 -m venv "$RUNNER_TEMP/voicelab-venv"
+          "$RUNNER_TEMP/voicelab-venv/bin/python" -m pip install --disable-pip-version-check "websockets>=13,<16"
+
+      - name: Test TTS framing with loopback mock servers
+        run: |
+          "$RUNNER_TEMP/voicelab-venv/bin/python" -m unittest discover -s VoiceLab/Tools -p 'test_*.py' -v
+
+      - name: Install ffmpeg for loudness measurement
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            HOMEBREW_NO_AUTO_UPDATE=1 brew install ffmpeg
+          fi
+          ffmpeg -version | head -n 2
+
+      - name: Generate and render synthetic offline regression
+        run: |
+          "$RUNNER_TEMP/voicelab-venv/bin/python" VoiceLab/Tools/offline_regression.py \
+            --cli VoiceLab/.build/release/VoiceLabCLI \
+            --out VoiceLab/artifacts/offline
+
+      - name: Upload offline artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: voicelab-offline
+          path: VoiceLab/artifacts/offline
+          retention-days: 7
+
+  # The existing .github/workflows/ios.yml still handles the iOS project
+  # archive and simulator UI tests on the same branch. It was not modified.

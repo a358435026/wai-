@@ -1,0 +1,105 @@
+name: VoiceLab controlled cloud TTS probe
+
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: "TTS product to probe"
+        type: choice
+        options:
+          - tts3
+          - tts2
+        default: tts3
+      max_calls:
+        description: "Hard cap for synthesis calls (1-20)"
+        type: string
+        default: "8"
+      max_chars:
+        description: "Hard cap for characters sent (1-2000)"
+        type: string
+        default: "600"
+      voice_a:
+        description: "Candidate voice A (empty = model default)"
+        type: string
+        default: ""
+      voice_b:
+        description: "Candidate voice B (empty = model default)"
+        type: string
+        default: ""
+      languages:
+        description: "Comma-separated public test languages"
+        type: string
+        default: "zh,ur,ar,en"
+      sample_rate:
+        description: "PCM sample rate for candidate WAVs"
+        type: string
+        default: "16000"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: voice-cloud
+  cancel-in-progress: false
+
+jobs:
+  cloud:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install protocol dependency
+        run: python -m pip install --disable-pip-version-check "websockets>=13,<16"
+
+      - name: Ensure ffmpeg for candidate measurements
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+
+      - name: Run budget-capped TTS probe
+        env:
+          VOLC_TTS_API_KEY: ${{ secrets.VOLC_TTS_API_KEY }}
+          VOLC_TTS2_API_KEY: ${{ secrets.VOLC_TTS2_API_KEY }}
+          VOLC_TTS3_API_KEY: ${{ secrets.VOLC_TTS3_API_KEY }}
+          INPUT_MODEL: ${{ inputs.model }}
+          INPUT_MAX_CALLS: ${{ inputs.max_calls }}
+          INPUT_MAX_CHARS: ${{ inputs.max_chars }}
+          INPUT_VOICE_A: ${{ inputs.voice_a }}
+          INPUT_VOICE_B: ${{ inputs.voice_b }}
+          INPUT_LANGUAGES: ${{ inputs.languages }}
+          INPUT_SAMPLE_RATE: ${{ inputs.sample_rate }}
+        run: |
+          python VoiceLab/Tools/run_cloud_probe.py \
+            --model "$INPUT_MODEL" \
+            --out VoiceLab/artifacts/cloud \
+            --max-calls "$INPUT_MAX_CALLS" \
+            --max-chars "$INPUT_MAX_CHARS" \
+            --voice-a "$INPUT_VOICE_A" \
+            --voice-b "$INPUT_VOICE_B" \
+            --languages "$INPUT_LANGUAGES" \
+            --sample-rate "$INPUT_SAMPLE_RATE"
+
+      - name: Measure candidate audio
+        if: always()
+        run: |
+          if [ -d VoiceLab/artifacts/cloud ]; then
+            python VoiceLab/Tools/measure_audio.py \
+              --input VoiceLab/artifacts/cloud \
+              --output VoiceLab/artifacts/cloud/measurements.csv
+          fi
+
+      - name: Upload cloud artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: voicelab-cloud-${{ inputs.model }}
+          path: VoiceLab/artifacts/cloud
+          retention-days: 7

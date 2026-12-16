@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "source": "Task brief, public synthetic test sentences; no private speech",
+  "texts": [
+    {
+      "id": "zh_business",
+      "language": "zh",
+      "tts2_explicit_language": "zh-cn",
+      "text": "这款电动三轮车可以定制颜色。最低起订量是五十辆。收到定金后十五天发货。"
+    },
+    {
+      "id": "urdu",
+      "language": "ur",
+      "tts2_explicit_language": null,
+      "text": "کیا آپ میری آواز صاف سن سکتے ہیں؟"
+    },
+    {
+      "id": "arabic",
+      "language": "ar",
+      "tts2_explicit_language": "ar",
+      "text": "هل تسمع صوتي بوضوح؟"
+    },
+    {
+      "id": "english",
+      "language": "en",
+      "tts2_explicit_language": "en",
+      "text": "Can you hear me clearly?"
+    }
+  ]
+}
