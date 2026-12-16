@@ -125,7 +125,7 @@ python3 -m venv "$TMPDIR/voicelab-venv"
 ## GitHub Actions
 
 - `.github/workflows/voice-lab.yml`：每次 push/PR 运行 Swift 模块测试、iOS 模拟器 framework 编译（验证 `AVAudioSessionRouteMonitor` 的 iOS 分支）、loopback TTS 协议 mock、离线音频回归并上传 WAV/JSON。无任何 Secrets。
-- `.github/workflows/voice-cloud.yml`：只允许手动 `workflow_dispatch`，使用 GitHub Secrets，受调用/字符预算限制，上传候选 WAV、报告和测量表。缺少凭据时脚本写明 `not_run_missing_credentials` 且不发起网络请求。
+- `.github/workflows/voice-cloud.yml`：优先使用手动 `workflow_dispatch`，使用 GitHub Secrets，受调用/字符预算限制，上传候选 WAV、报告和测量表。缺少凭据时脚本写明 `not_run_missing_credentials` 且不发起网络请求。GitHub 只在默认分支枚举 `workflow_dispatch` 工作流；在隔离分支合并前，仓库写入者可以显式创建并推送 `voice-cloud-test-*` 标签来触发同一条受信任、受预算限制的流程，合并到 main 后仍优先使用 `workflow_dispatch`。
 - 现有 `.github/workflows/ios.yml` 不变，继续在同一分支上做 iOS 归档构建、模拟器 UI 测试。它覆盖“macOS runner 编译 iOS 工程、跑模拟器”的要求。`VoiceLab` 的 framework 构建是模块编译检查，并不会冒充宿主或独立 App 的模拟器 UI 测试。
 - 仓库是公开的；本模块不提交 IPA、World Freetalk 原始录音、私人对话、Key 或签名材料。
 

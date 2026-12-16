@@ -1,6 +1,14 @@
 name: VoiceLab controlled cloud TTS probe
 
 on:
+  # GitHub enumerates workflow_dispatch workflows from the default branch. The
+  # isolated codex branch cannot be dispatched from the UI before merge, so a
+  # deliberately named tag (created only by a repository writer) is also an
+  # explicit, manual-style trigger for branch-only controlled testing. After a
+  # merge to main, prefer workflow_dispatch. Both paths are budget-capped.
+  push:
+    tags:
+      - 'voice-cloud-test-*'
   workflow_dispatch:
     inputs:
       model:
@@ -69,13 +77,13 @@ jobs:
           VOLC_TTS_API_KEY: ${{ secrets.VOLC_TTS_API_KEY }}
           VOLC_TTS2_API_KEY: ${{ secrets.VOLC_TTS2_API_KEY }}
           VOLC_TTS3_API_KEY: ${{ secrets.VOLC_TTS3_API_KEY }}
-          INPUT_MODEL: ${{ inputs.model }}
-          INPUT_MAX_CALLS: ${{ inputs.max_calls }}
-          INPUT_MAX_CHARS: ${{ inputs.max_chars }}
+          INPUT_MODEL: ${{ inputs.model || 'tts3' }}
+          INPUT_MAX_CALLS: ${{ inputs.max_calls || '8' }}
+          INPUT_MAX_CHARS: ${{ inputs.max_chars || '600' }}
           INPUT_VOICE_A: ${{ inputs.voice_a }}
           INPUT_VOICE_B: ${{ inputs.voice_b }}
-          INPUT_LANGUAGES: ${{ inputs.languages }}
-          INPUT_SAMPLE_RATE: ${{ inputs.sample_rate }}
+          INPUT_LANGUAGES: ${{ inputs.languages || 'zh,ur,ar,en' }}
+          INPUT_SAMPLE_RATE: ${{ inputs.sample_rate || '16000' }}
         run: |
           python VoiceLab/Tools/run_cloud_probe.py \
             --model "$INPUT_MODEL" \
@@ -100,6 +108,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: voicelab-cloud-${{ inputs.model }}
+          name: voicelab-cloud-${{ inputs.model || 'tts3' }}
           path: VoiceLab/artifacts/cloud
           retention-days: 7
