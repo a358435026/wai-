@@ -18,7 +18,6 @@ import math
 import os
 import platform
 import random
-import shutil
 import subprocess
 import sys
 import time
@@ -26,6 +25,8 @@ import wave
 from array import array
 from pathlib import Path
 from typing import Any, Iterable
+
+from measure_audio import resolve_ffmpeg
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_CLI = ROOT / ".build" / "release" / ("VoiceLabCLI.exe" if os.name == "nt" else "VoiceLabCLI")
@@ -227,8 +228,12 @@ def main() -> int:
     cli = Path(args.cli).resolve()
     if not cli.exists():
         raise FileNotFoundError(f"VoiceLabCLI not found: {cli}")
-    if shutil.which("ffmpeg") is None:
-        raise RuntimeError("ffmpeg is required for loudness/true-peak measurement")
+    try:
+        ffmpeg_path = resolve_ffmpeg()
+    except Exception as exc:
+        raise RuntimeError(
+            "ffmpeg/ebur128 is required for loudness/true-peak measurement"
+        ) from exc
 
     output_root = Path(args.out).resolve()
     input_root = output_root / "inputs"
@@ -476,7 +481,7 @@ def main() -> int:
         "platform": platform.platform(),
         "python": platform.python_version(),
         "swift_cli": str(cli),
-        "ffmpeg": shutil.which("ffmpeg"),
+        "ffmpeg": ffmpeg_path,
         "coverage": coverage,
         "input_scenarios": [
             {

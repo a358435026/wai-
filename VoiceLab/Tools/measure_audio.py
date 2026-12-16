@@ -13,12 +13,30 @@ import argparse
 import csv
 import hashlib
 import math
+import os
 import re
+import shutil
 import subprocess
 import sys
 import wave
 from pathlib import Path
 from typing import Optional
+
+
+def resolve_ffmpeg() -> str:
+    configured = os.environ.get("FFMPEG_BINARY")
+    if configured:
+        return configured
+    system = shutil.which("ffmpeg")
+    if system:
+        return system
+    try:
+        import imageio_ffmpeg
+    except ImportError as exc:
+        raise RuntimeError(
+            "ffmpeg not found. Install ffmpeg or the imageio-ffmpeg package."
+        ) from exc
+    return imageio_ffmpeg.get_ffmpeg_exe()
 
 
 def sha256_file(path: Path) -> str:
@@ -60,7 +78,7 @@ def wav_basic(path: Path) -> tuple[int, int, int, float, Optional[float], Option
 
 def ebur128(path: Path) -> tuple[Optional[float], Optional[float]]:
     command = [
-        "ffmpeg",
+        resolve_ffmpeg(),
         "-hide_banner",
         "-nostats",
         "-i",

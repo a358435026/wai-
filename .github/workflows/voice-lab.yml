@@ -44,21 +44,23 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             CODE_SIGNING_ALLOWED=NO
 
-      - name: Prepare Python protocol tools
+      - name: Prepare Python protocol and measurement tools
         run: |
           python3 -m venv "$RUNNER_TEMP/voicelab-venv"
-          "$RUNNER_TEMP/voicelab-venv/bin/python" -m pip install --disable-pip-version-check "websockets>=13,<16"
+          "$RUNNER_TEMP/voicelab-venv/bin/python" -m pip install --disable-pip-version-check \
+            "websockets>=13,<16" "imageio-ffmpeg>=0.4"
 
       - name: Test TTS framing with loopback mock servers
         run: |
           "$RUNNER_TEMP/voicelab-venv/bin/python" -m unittest discover -s VoiceLab/Tools -p 'test_*.py' -v
 
-      - name: Install ffmpeg for loudness measurement
+      - name: Verify measurement ffmpeg has ebur128
         run: |
-          if ! command -v ffmpeg >/dev/null 2>&1; then
+          FFMPEG="$("$RUNNER_TEMP/voicelab-venv/bin/python" -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')"
+          if ! "$FFMPEG" -hide_banner -filters 2>/dev/null | grep -q 'ebur128'; then
+            echo "Bundled ffmpeg lacks ebur128; falling back to Homebrew"
             HOMEBREW_NO_AUTO_UPDATE=1 brew install ffmpeg
           fi
-          ffmpeg -version | head -n 2
 
       - name: Generate and render synthetic offline regression
         run: |

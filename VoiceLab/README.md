@@ -114,13 +114,13 @@ cd VoiceLab
 swift test
 swift build -c release
 python3 -m venv "$TMPDIR/voicelab-venv"
-"$TMPDIR/voicelab-venv/bin/python" -m pip install "websockets>=13,<16"
+"$TMPDIR/voicelab-venv/bin/python" -m pip install "websockets>=13,<16" "imageio-ffmpeg>=0.4"
 "$TMPDIR/voicelab-venv/bin/python" -m unittest discover -s Tools -p 'test_*.py' -v
 "$TMPDIR/voicelab-venv/bin/python" Tools/offline_regression.py \
   --cli .build/release/VoiceLabCLI --out artifacts/offline
 ```
 
-`Tools/offline_regression.py` 需要 ffmpeg。macOS 测试使用系统 `ffmpeg`（没有时由工作流通过 Homebrew 安装）。
+`Tools/offline_regression.py` 需要带 `ebur128` 的 ffmpeg。可以使用系统 ffmpeg，或安装随 wheel 携带静态 ffmpeg 的 `imageio-ffmpeg`（工作流采用后者，避免每次 Homebrew 编译 ffmpeg）。
 
 ## GitHub Actions
 
