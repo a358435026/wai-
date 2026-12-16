@@ -1,0 +1,29 @@
+name: System voice reference
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/system-voice-reference.yml"
+      - "VoiceLab/Tools/render_system_voice.py"
+
+permissions:
+  contents: read
+
+jobs:
+  render:
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - name: Render macOS system TTS references
+        run: python3 VoiceLab/Tools/render_system_voice.py --out system_voice_reference
+      - name: Inspect reference artifacts
+        run: |
+          ls -l system_voice_reference || true
+          cat system_voice_reference/manifest.json || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: system-voice-reference
+          path: system_voice_reference
+          if-no-files-found: error
