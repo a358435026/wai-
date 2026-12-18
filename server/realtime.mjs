@@ -103,12 +103,16 @@ export function realtime(opts, config, send, fail) {
   function enqueue(itemId, source) {
     if (itemId && seen.has(itemId)) return;
     if (count >= config.turns || pending.length >= 12) return fail('会话轮数或等待播报的语句过多，请分段重试。');
+    const committed = performance.now();
+    let sourceAt = source ? committed : undefined;
     if (itemId) {
       seen.add(itemId);
-      source = transcripts.get(itemId);
+      const early = transcripts.get(itemId);
+      source = early?.text;
+      sourceAt = early?.time;
       transcripts.delete(itemId);
     }
-    const t = { id: ++count, itemId, source, translation: '', seq: 0, early: [], bytes: 0 };
+    const t = { id: ++count, itemId, source, committed, sourceAt, translation: '', seq: 0, early: [], bytes: 0 };
     pending.push(t);
     if (itemId && !source) t.asrTimer = setTimeout(() => fail('原文识别超时，已停止播报以避免错向。'), 12_000);
     pump();
@@ -126,6 +130,7 @@ export function realtime(opts, config, send, fail) {
       ? { type: 'item_reference', id: t.itemId }
       : { type: 'message', role: 'user', content: [{ type: 'input_text', text: t.source }] };
     t.timeout = setTimeout(() => fail('生成译音超时，请重试。'), 35_000);
+    t.requested = performance.now();
     tx({ type: 'response.create', response: {
       conversation: 'none', metadata: { vela_id: String(t.id) },
       input: [...history, input]
@@ -137,13 +142,20 @@ export function realtime(opts, config, send, fail) {
     if (!t.delivered) {
       t.delivered = true;
       send({ type: 'source', id: t.id, text: t.source });
-      for (const evt of t.early) send(evt);
+      for (const evt of t.early) forward(t, evt);
       t.early = [];
     }
     if (!t.finished || stopped) return;
     clearTimeout(t.timeout);
     if (!t.translation.trim() || !t.seq) return fail('未取得完整译文或译音，本句未通过校验。');
-    send({ type: 'done', id: t.id });
+    // Offsets share a monotonic, server-local origin. They do not measure
+    // handset capture, pre-commit VAD silence, transport to the phone or rendering.
+    const offset = stamp => Math.round(stamp - t.committed);
+    send({ type: 'done', id: t.id, timing: {
+      queueMs: offset(t.requested), sourceMs: offset(t.sourceAt),
+      captionMs: offset(t.captionAt), modelAudioMs: offset(t.audioAt),
+      forwardedAudioMs: offset(t.forwardedAt), completeMs: offset(performance.now())
+    } });
     history.push(
       { type: 'message', role:'user', content:[{ type:'input_text', text: t.source }] },
       { type: 'message', role:'assistant', content:[{ type:'output_text', text: t.translation }] }
@@ -155,8 +167,15 @@ export function realtime(opts, config, send, fail) {
     pump();
   }
 
+  function forward(t, event) {
+    if (event.type === 'audio') t.forwardedAt ??= performance.now();
+    send(event);
+  }
+
   function emit(t, event) {
-    if (t.delivered) send(event);
+    if (event.type === 'audio') t.audioAt ??= performance.now();
+    if (event.type === 'translation') t.captionAt ??= performance.now();
+    if (t.delivered) forward(t,event);
     else {
       t.bytes += (event.pcm ?? event.text).length;
       if (t.bytes > 2_000_000 || t.early.length >= 1500)
@@ -197,10 +216,11 @@ export function realtime(opts, config, send, fail) {
         // must be attached to its own audio item, not the currently playing one.
         if (!t) {
           if (transcripts.size >= 12) return fail('缺少对应语音，已暂停接收转写。');
-          transcripts.set(e.item_id, e.transcript.trim());
+          transcripts.set(e.item_id, {text:e.transcript.trim(), time:performance.now()});
           return;
         }
         t.source = e.transcript.trim();
+        t.sourceAt = performance.now();
         clearTimeout(t.asrTimer);
         return release(t);
       }

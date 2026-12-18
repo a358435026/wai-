@@ -110,7 +110,9 @@ async function run() {
             if(!pcm.length||pcm.length%2)throw Error('Invalid PCM');
             t.firstAudio??=stamp();
             t.audioFrames++; frames.get(e.id).push(pcm);
-          }else if(e.type==='done')t.done=stamp();
+          }else if(e.type==='done'){
+            t.done=stamp();t.gatewayOffsets=e.timing;
+          }
           else throw Error('Unexpected event');
         }catch(err){fail(err)}
       });

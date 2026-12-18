@@ -51,3 +51,5 @@ Vela 随行翻译暂设 VELA_TRANSLATION_PAUSE_MS=220（180–650 毫秒；可�
 准备 16 kHz 单声道 PCM16 WAV（不超过 30 秒），例如从随附的中文输入音源使用 ffmpeg -i input.wav -ar 16000 -ac 1 -c:a pcm_s16le sample.wav 转换。在 server 目录运行 `node probe.mjs sample.wav check-01`，使用 80 毫秒分块按原速上传到临时回环地址，退出即关闭服务。返回的是预设文本与测试提示音，不依赖密钥。每次使用新输出目录。
 
 有权使用且已有预算的服务可以配置环境变量 VELA_URL（自有 HTTPS 根地址）、VELA_ACCESS_TOKEN，再**显式**追加 --live 选项，才会把该音源送到真实语音服务，并产生用量。固定锁定中文回复到阿语，外语输入仍应返回中文。timing.json 包含转写、译文、相对上传起点的首包时间及失败标记，turn-N.wav 是按帧拼接的**返回文件**，不经过 iPhone 的方向检查、播放或扬声器。只用非敏感固定音源，测试结果按本地资料处理，不提交仓库。
+
+真实模式每句 done 的 timing 只携带时差，probe 会把它存入本地 timing.json 中的 gatewayOffsets。以服务器收到音频提交事件为 0 毫秒：queueMs 排队到请求模型，sourceMs 原文稳定（提前到达时可为负数），captionMs 首段译文，modelAudioMs 首帧模型音频，forwardedAudioMs 网关转发首帧，completeMs 本句结束。转发减模型首帧可看等待原文校验的时间，模型首帧减排队可看模型响应及上游传输时间。上述值不含提交前的端点检测、回传手机或实际外放；不同设备的时钟不能直接相减。

@@ -160,7 +160,12 @@ test('real relay with local fake model preserves early audio, late ASR, turn ord
   assert.equal((await read('audio')).seq,0);
   assert.equal((await read('translation')).text,'多');
   assert.equal((await read('translation')).text,'多少钱？');
-  assert.equal((await read('done')).id,1);
+  const first=await read('done');
+  assert.equal(first.id,1);
+  const metrics=first.timing;
+  assert.ok(Object.values(metrics).every(Number.isFinite));
+  assert.ok(metrics.forwardedAudioMs>=metrics.modelAudioMs && metrics.forwardedAudioMs>=metrics.sourceMs);
+  assert.ok(metrics.completeMs>=metrics.forwardedAudioMs);
   await consume('conversation.item.delete');
   const second = await consume('response.create');
   assert.equal(second.response.input.at(-1).id,'in2');
