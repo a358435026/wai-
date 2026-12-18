@@ -140,6 +140,18 @@ final class AudioIO {
     }
     #endif
 
+    // Typed turns do not need microphone permission or a capture tap.
+    func startPlaybackOnly() throws {
+        let session = AVAudioSession.sharedInstance()
+        try session.setCategory(.playback, mode: .spokenAudio)
+        try session.setActive(true)
+        engine.attach(player)
+        engine.connect(player, to: engine.mainMixerNode, format: outputFormat)
+        engine.prepare()
+        try engine.start()
+        player.play()
+    }
+
     func stopCapture() {
         if echoCancelledCapture { engine.inputNode.removeTap(onBus: 0); echoCancelledCapture = false }
         tapPackets?.finish(); tapPackets = nil

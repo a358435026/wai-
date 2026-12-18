@@ -1,0 +1,16 @@
+{
+  "name": "vela-voice-gateway",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node gateway.mjs",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "ws": "^8.23.3"
+  }
+}

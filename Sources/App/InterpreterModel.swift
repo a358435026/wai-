@@ -1030,6 +1030,12 @@ final class InterpreterModel: ObservableObject {
     }
     #endif
 
+    func leaveDirectMode() {
+        guard phase != .idle else { return }
+        pendingLanguageChange = nil
+        cleanup()
+    }
+
     private func cleanup() {
         pendingVolcengineSwap = false
         sessionOutputMode = nil

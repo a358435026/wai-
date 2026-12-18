@@ -60,6 +60,9 @@ struct ContentView: View {
             Text("当前会话结束后切到百炼。再次点“开始同传”，自动识别外语并译成中文。")
         }
         .tint(VoiceTheme.accent)
+        #if !SUISHENG_EMBEDDED
+        .onDisappear { model.leaveDirectMode() }
+        #endif
     }
     private var liveStatus: some View {
         Button { if model.playing { model.interruptPlayback() } } label: {
