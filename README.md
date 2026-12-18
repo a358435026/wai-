@@ -1,3 +1,11 @@
+# Vela · iPhone 语音翻译与助手
+
+本分支将 Vela 作为独立应用启动。请先阅读 [安装、使用与验收](VELA.md) 和 [语音网关配置](server/README.md)。电脑上可直接打开 [本地试听与报价转换工具](tools/Vela.html)。
+
+下方为原随声同传的历史记录。旧版测试数据、安装包、首次启动流程与提供商说明不代表 Vela 的实时表现。
+
+---
+
 # 随声同传 · iPhone 独立客户端
 
 SwiftUI + AudioQueue + AVAudioEngine，支持火山AST与阿里百炼Qwen 3.8实时同传。无需豆包 App、越狱或注入。

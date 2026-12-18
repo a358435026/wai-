@@ -34,6 +34,8 @@ export function createGateway(env = process.env, { openUpstream } = {}) {
   const apiKey = env.OPENAI_API_KEY;
   if (mode === 'openai' && !apiKey?.trim()) throw Error('OPENAI_API_KEY required in openai mode');
   if (token === apiKey) throw Error('The device access code must be independent of the provider API key');
+  const translatorPause = cap(env, 'VELA_TRANSLATION_PAUSE_MS', 220, 650);
+  if (translatorPause < 180) throw Error('Invalid VELA_TRANSLATION_PAUSE_MS');
   const sessions = cap(env, 'VELA_SESSIONS_PER_HOUR', 10, 300);
   const active = cap(env, 'VELA_CONCURRENCY', 1, 8);
   const seconds = cap(env, 'VELA_SESSION_SECONDS', 300, 1800);
@@ -87,7 +89,7 @@ export function createGateway(env = process.env, { openUpstream } = {}) {
     if (peers.clients.size >= active || usageExceeded()) return deny('429 Too Many Requests');
     peers.handleUpgrade(req, socket, head, client => {
       upgrades.push(Date.now());
-      bridge(client, ticket.opts, { mode, seconds, turns, apiKey, openUpstream, userId: hash(token).toString('hex') });
+      bridge(client, ticket.opts, { mode, seconds, turns, translatorPause, apiKey, openUpstream, userId: hash(token).toString('hex') });
     });
   });
   server.disconnectAll = () => {

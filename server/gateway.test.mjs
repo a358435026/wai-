@@ -53,6 +53,7 @@ async function endpoints(t, server) {
 }
 
 test('gateway fails closed on missing access code, provider credentials, or invalid finite quotas', () => {
+  assert.throws(() => createGateway({ VELA_ACCESS_TOKEN:code, VELA_TRANSLATION_PAUSE_MS:60 }), /PAUSE_MS/);
   assert.throws(() => createGateway({}), /ACCESS_TOKEN/);
   assert.throws(() => createGateway({ VELA_MODE:'openai', VELA_ACCESS_TOKEN:code }), /API_KEY/);
   assert.throws(() => createGateway({ VELA_ACCESS_TOKEN:code, VELA_SESSION_SECONDS:0 }), /SECONDS/);
@@ -124,6 +125,7 @@ async function upstream(t, options = {}) {
   const { ws, consume, emit } = await relay;
   const { session } = await consume('session.update');
   assert.equal(session.audio.input.turn_detection.create_response,false);
+  assert.equal(session.audio.input.turn_detection.silence_duration_ms, options.role === 'custom' ? 380 : 220);
   assert.equal(session.audio.input.transcription.language,undefined);
   assert.deepEqual(session.tools,[]);
   emit({ type:'session.updated' });
@@ -189,4 +191,38 @@ test('premature provider disconnect cannot produce a normal finish', { timeout: 
   const { read,serverSocket } = await upstream(t);
   serverSocket.close();
   assert.match((await read('error')).message,/断开/);
+});
+
+test('three consecutive sentences: source before commit, reverse ASR, duplicate commit and no lost first frame', {timeout:5500}, async t=>{
+  const {ws,post,read,consume,emit}=await upstream(t,{locked:true});
+  const sources=['这是电动三轮车。','每辆四百八十美元。','运费另算。'];
+  const translations=['هذه دراجة ثلاثية العجلات كهربائية.','480 دولارًا لكل واحدة.','تُحسب رسوم الشحن بشكل منفصل.'];
+  const asr=i=>emit({type:'conversation.item.input_audio_transcription.completed',item_id:'u'+i,transcript:sources[i-1]});
+  const commit=i=>emit({type:'input_audio_buffer.committed',item_id:'u'+i});
+  ws.send(Buffer.alloc(2560,23));
+  await consume('input_audio_buffer.append');
+  asr(1); commit(1); commit(1);
+  assert.equal((await consume('response.create')).response.input.at(-1).id,'u1');
+  finishResponse(emit,1,translations[0]);
+  async function check(i){
+    assert.deepEqual(await read('source'),{type:'source',id:i,text:sources[i-1]});
+    const frame=await read('audio');
+    assert.deepEqual([frame.id,frame.seq,frame.pcm],[i,0,'AQIDBA==']);
+    await read('translation');
+    assert.equal((await read('translation')).text,translations[i-1]);
+    assert.equal((await read('done')).id,i);
+    assert.equal((await consume('conversation.item.delete')).item_id,'u'+i);
+  }
+  await check(1); // first turn must drain even before the following utterances
+  commit(2);commit(3);asr(3);asr(2);asr(1);
+  for (const i of [2,3]){
+    assert.equal((await consume('response.create')).response.input.at(-1).id,'u'+i);
+    finishResponse(emit,i,translations[i-1]);
+    await check(i);
+  }
+  post({type:'finish'});
+  await consume('input_audio_buffer.append');
+  await consume('session.update');
+  emit({type:'session.updated'});
+  await read('finished');
 });

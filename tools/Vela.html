@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Vela · 随行翻译与报价助手</title>
+<style>
+:root{color-scheme:light;--bg:#f1f5f2;--card:#fffffe;--ink:#102e27;--fg:#086451;--muted:#546961;--rule:#dce7e0;--accent:#e2f6ed;--warn:#974715;font:16px/1.5 system-ui,"Microsoft YaHei",sans-serif;color:var(--ink);background:var(--bg)}
+*{box-sizing:border-box}body{margin:0}main{max-width:1120px;margin:0 auto;padding:5vh 24px;display:grid;grid-template-columns:minmax(325px,410px) 1fr;gap:clamp(26px,5vw,64px);align-items:start}h1,h2,h3,p{margin:0}h1{font-size:32px;letter-spacing:-1.4px}h2{font-size:25px;margin-bottom:12px}h3{font-size:18px}small,.hint{font-size:14px;color:var(--muted)}header,footer,.row{display:flex;align-items:center;justify-content:space-between;gap:12px}.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}button,input,select{font:inherit;color:inherit;min-height:44px;border-radius:12px;border:1px solid var(--rule);padding:9px 13px;background:var(--card);min-width:0}button{cursor:pointer;font-weight:600;transition:.18s;line-height:1.35}button:hover{filter:brightness(.96)}button:disabled{opacity:.49;cursor:default}button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid #53cfa8;outline-offset:3px}svg{display:block;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}.plain{padding:10px;border:0;border-radius:50%;background:var(--bg)}.pill{border:0;background:var(--accent);color:var(--fg);border-radius:44px;padding:9px 20px}.filled{color:white;background:#066452;border:0}.phone{display:flex;flex-direction:column;height:clamp(670px,90vh,865px);border-radius:42px;background:var(--card);box-shadow:0 14px 55px #11362d16;border:1px solid var(--rule);overflow:hidden;padding:22px 0;position:sticky;top:5vh}.phone header{padding:0 22px 20px}.center{text-align:center}.pair{background:none;border:0;font-size:15px;font-weight:500}.pair::before{content:"";display:inline-block;background:#12b980;width:8px;height:8px;border-radius:50%;margin-right:8px}canvas{width:100%;height:120px;flex-shrink:0}.turns{padding:0 26px;overflow:auto;flex:1;min-height:112px}.turn{border-bottom:1px solid var(--rule);padding:11px 0 16px}.turn:last-child{border:0}.speaker{font-size:15px;color:var(--fg);display:flex;align-items:center;gap:6px}.speaker button{border:0;color:var(--fg);padding:5px 10px}.speaker svg{width:20px;height:20px}.source{color:var(--muted);font-size:17px;margin-bottom:5px;text-align:left}.out{font-size:23px;line-height:1.36;overflow-wrap:anywhere;text-align:left;font-weight:650}.phone footer{padding:12px 44px 5px}.mic{color:white;background:linear-gradient(150deg,#11a078,#004030 74%);border-radius:50%;width:76px;height:76px;box-shadow:0 0 0 7px var(--accent),inset 0 1px 6px #70efb680;border:0;display:grid;place-items:center}.mic svg{width:34px;height:34px}.status{padding:9px 15px 4px;font-size:13px;color:var(--muted);min-height:38px}.side{padding:15px 0}.eyebrow{color:var(--fg);font-weight:700;font-size:13px;letter-spacing:2px;text-transform:uppercase;margin:0 0 12px}.card{background:var(--card);border:1px solid var(--rule);border-radius:24px;margin-top:22px;padding:24px}.stack{display:grid;gap:15px}label{font-size:14px;color:var(--muted);display:grid;gap:6px;min-width:0}input,select{font-size:16px;color:var(--ink);width:100%}label.check{display:flex;align-items:center;color:var(--ink)}[type=checkbox]{min-height:22px;width:20px;accent-color:var(--fg)}.buttons{display:flex;flex-wrap:wrap;gap:10px}.notice{color:var(--warn);font-size:14px}pre{white-space:pre-wrap;font:15px/1.6 ui-monospace,monospace;overflow-wrap:anywhere;background:var(--bg);padding:16px;border-radius:14px;margin:0}dialog{width:min(92vw,420px);border:0;background:var(--card);color:var(--ink);border-radius:26px;padding:23px;box-shadow:0 18px 50px #04261c30}dialog::backdrop{background:#031c1950}dialog .option{width:100%;text-align:left;border:0;display:grid;gap:5px;padding:15px;margin:4px 0}dialog .option[aria-pressed=true]{background:var(--accent);color:var(--fg)}[hidden]{display:none!important}#rows{display:grid;gap:6px;max-height:245px;overflow:auto}#rows .entry{display:flex;align-items:center;gap:12px;padding:8px;border-bottom:1px solid var(--rule)}.entry span{flex:1;overflow-wrap:anywhere}.entry input[type=text]{width:120px}.entry button{padding:6px}hr{height:1px;border:none;background:var(--rule);width:100%;margin:0}
+@media(max-width:785px){main{display:block;padding:0;max-width:550px}.phone{position:static;height:100vh;height:100svh;min-height:610px;border:none;border-radius:0}.side{padding:30px 16px}.card{padding:18px}.phone footer{padding-inline:32px}}@media(max-height:735px){canvas{height:76px}.phone header{padding-bottom:8px}.phone{padding:13px 0}.turn{padding:4px 0 9px}.out{font-size:20px}}@media(prefers-color-scheme:dark){:root{--bg:#0c1716;--card:#132421;--accent:#143d32;--ink:#f1fcf6;--rule:#28423a;--fg:#8ce8c9;--muted:#b4c6bd;--warn:#ffbf78;color-scheme:dark}}@media(prefers-reduced-motion:reduce){*{transition:none}}
+</style>
+<main>
+<article class="phone">
+<header><button class="plain" id="menu" aria-label="打开报价工具"><svg viewBox="0 0 24 24"><path d="M3 8h18M3 16h12"/></svg></button><h1>Vela</h1><button class="plain" id="options" aria-label="设置回复语言"><svg viewBox="0 0 24 24"><path d="M3 7h6m5 0h7M3 17h10m5 0h3"/><circle cx="11.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg></button></header>
+<div class="center"><button class="pill" id="role">随行翻译　⌄</button><br><button id="pair" class="pair"></button></div>
+<canvas width="900" height="260" aria-hidden="true"></canvas>
+<div class="turns" id="turns" aria-live="polite"></div>
+<p class="status center" role="status" id="state">离线示例 · 点按波形试听</p>
+<footer><button class="plain" id="next" aria-label="下一句"><svg viewBox="0 0 24 24"><path d="M5 5v14l11-7zM19 5v14"/></svg></button>
+<button class="mic" id="play" aria-label="试听预设会话"><svg viewBox="0 0 32 32" stroke-width="3.4"><path d="M4 13v6m6-11v16m6-21v26m6-21v16m6-11v6"/></svg></button>
+<button class="plain" id="sound" aria-label="切换声音"></button></footer>
+</article>
+<section class="side" id="tools">
+<p class="eyebrow">Vela　/　Local workspace</p>
+<h2>随行翻译 · 报价助手</h2>
+<p class="hint">点按波形试听预设对话，或逐句切换。仅使用设备本地声音，缺少对应语音时显示字幕。此页不录音、不调用云端模型。</p>
+<div class="card stack">
+<div class="row"><h3>商品与报价</h3><button id="sample" class="pill">填入示例</button></div>
+<div class="grid"><label>型号 / SKU<input id="sku" maxlength="48"></label><label>对外品名<input id="name" maxlength="120"></label>
+<label>单价 · USD<input id="price" inputmode="decimal"></label><label>数量<input id="qty" inputmode="numeric"></label>
+<label>交期 · 天<input id="days" inputmode="numeric"></label><label>运费<select id="freight"><option value="">请选择</option><option value="excluded">不含运费</option><option value="included">含运费</option></select></label></div>
+<div class="buttons"><button id="add">加入目录</button><button class="filled" id="preview">生成英文预览</button></div>
+<pre id="output" hidden></pre>
+<p class="notice" id="warning" hidden role="alert"></p>
+<hr>
+<h3>导入到 iPhone</h3>
+<p class="hint">可逐项加入，或打开现有业务系统导出的 USD 报价 JSON。只提取商品名和单价，确认可对外报价后补齐型号并勾选。目录不包含客户资料、银行信息、备注或成本字段。</p>
+<input type="file" id="import" aria-label="从报价或产品目录导入" accept=".json">
+<div id="rows"></div><p class="notice" id="issue" hidden role="alert"></p>
+<div class="buttons"><button id="download" class="filled">导出选中商品</button><button id="clear">清空目录</button></div>
+<small>在 Vela 左上角的「报价单」中导入导出的 JSON。此页关闭后表单自动清空。</small>
+</div>
+</section></main>
+<dialog id="roles"><div class="row"><h2>选择角色</h2><button class="plain" aria-label="关闭">✕</button></div></dialog>
+<dialog id="langs"><div class="row"><h2>回复语言</h2><button class="plain" aria-label="关闭">✕</button></div><label class="check"><input id="lock" type="checkbox">锁定中文回复的目标语言</label></dialog>
+<script>
+'use strict';
+const $=s=>document.getElementById(s), labels=['随行翻译','语音助手','外贸顾问','自定义角色'], desc=['只翻译，不回答','自由聊天，连续追问','整理询价，准备报价','在手机端设置专属指令'];
+const languages={ar:['阿拉伯语','كم سعر هذه الدراجة؟','سعر الوحدة 480 دولارًا أمريكيًا، ولا يشمل الشحن.','كم يستغرق التسليم؟','مدة التسليم 15 يومًا.'],es:['西班牙语','¿Cuánto cuesta esta bicicleta?','Son 480 dólares por unidad, sin incluir el envío.','¿Cuánto tarda la entrega?','El plazo de entrega es de 15 días.'],en:['英语','How much is this bike?','480 US dollars each, excluding shipping.','How long does delivery take?','Delivery takes 15 days.'],pt:['葡萄牙语','Quanto custa esta bicicleta?','480 dólares por unidade, sem frete.','Qual é o prazo de entrega?','O prazo de entrega é de 15 dias.'],ru:['俄语','Сколько стоит этот велосипед?','480 долларов США за штуку без доставки.','Каков срок доставки?','Срок доставки — 15 дней.'],ur:['乌尔都语','اس سائیکل کی قیمت کیا ہے؟','فی یونٹ 480 امریکی ڈالر، ترسیل کے اخراجات شامل نہیں۔','ترسیل میں کتنا وقت لگتا ہے؟','ترسیل میں 15 دن لگتے ہیں۔']};
+const soundIcon='<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zM16 9q3 3 0 6m3-9q6 6 0 12"/></svg>';
+const create=(tag,cls,text)=>{let el=document.createElement(tag);el.className=cls;if(text)el.textContent=text;return el};
+let role=0,pair='ar',playing=false,muted=false,session=0,current=-1;
+const synth=window.speechSynthesis, startIcon=$('play').innerHTML;
+function script(){
+ if(role===1)return [['明天接待客户，要准备什么？','先确认来访人数、沟通语言和到访时间。','zh'],['还有呢？','带上样品、规格表和对外报价单。','zh']];
+ if(role===2)return [['每辆 480 美元，20 辆多少钱？','总货款为 9,600 美元，运费和交期需要另行确认。','zh']];
+ if(role===3)return [['自定义角色示例','请在手机端设置指令，连接语音服务后开始对话。','zh']];
+ const a=languages[pair],next=$('lock').checked?pair:pair==='es'?'ar':'es',b=languages[next];
+ return [[a[1],'这辆车多少钱？','zh',pair],['每辆 480 美元，不含运费。',a[2],pair,pair],[b[3],'需要多久交货？','zh',next],['交期为 15 天。',b[4],next,next]]
+}
+function stop(){session++;playing=false;synth?.cancel();$('play').innerHTML=startIcon;$('play').ariaLabel='试听预设会话';$('state').textContent='离线示例 · 点按波形试听';draw(0)}
+function render(i){
+ current=i;
+ const list=script();
+ $('pair').hidden=role!==0;$('pair').textContent='中文 ⇄ '+languages[list[i][3]||pair][0]+($('lock').checked?' · 已锁定':'');
+ $('role').textContent=labels[role]+'　⌄';
+ $('turns').replaceChildren();
+ list.slice(0,i+1).forEach(([source,result,lang])=>{
+   const row=create('div','turn'),head=create('div','speaker',role?'助手':lang==='zh'?'对方':'我'),replay=create('button','');
+   replay.innerHTML=soundIcon;replay.ariaLabel='重播本句';replay.onclick=()=>{stop();say(result,lang)};
+   head.append(replay);const a=create('div','source',source),b=create('div','out',result);a.dir=b.dir='auto';row.append(head,a,b);$('turns').append(row);
+ });
+ $('turns').scrollTop=$('turns').scrollHeight
+}
+function say(text,lang){
+ const voice=synth?.getVoices().find(v=>v.localService&&v.lang.toLowerCase().split(/[-_]/)[0]===lang);
+ if(muted||!voice){$('state').textContent=muted?'离线示例 · 静音':'缺少对应本机语音 · 当前仅显示字幕';return new Promise(r=>setTimeout(r,1850))}
+ const utterance=new SpeechSynthesisUtterance(text);utterance.voice=voice;utterance.lang=voice.lang;
+ const stamp=session;return new Promise(r=>{const timer=setTimeout(()=>{if(stamp===session)synth.cancel();r()},17000);utterance.onend=utterance.onerror=()=>{clearTimeout(timer);r()};synth.speak(utterance)})
+}
+$('play').onclick=async()=>{
+ if(playing){stop();return}
+ stop();const stamp=session;playing=true;requestAnimationFrame(draw);$('play').innerHTML='<svg viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="3" fill="currentColor"/></svg>';$('play').ariaLabel='停止';
+ const turns=script();for(let i=0;i<turns.length;i++){
+   if(stamp!==session)return;
+   render(i);$('state').textContent='离线试听 · '+(i+1)+' / '+turns.length;
+   await say(turns[i][1],turns[i][2]);await new Promise(r=>setTimeout(r,500))
+ }
+ if(stamp===session)stop()
+};
+$('next').onclick=()=>{stop();render((current+1)%script().length)};
+$('sound').innerHTML=soundIcon;$('sound').onclick=()=>{muted=!muted;if(muted)synth?.cancel();$('sound').innerHTML=muted?'<svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4zM16 10l5 5m-5 0 5-5"/></svg>':soundIcon;$('state').textContent=muted?'已静音':'已开启本机朗读'};
+$('menu').onclick=()=>$('tools').scrollIntoView();
+$('role').onclick=()=>openSheet('roles',labels.map((n,i)=>[i,n,desc[i]]),role,x=>role=x);
+$('pair').onclick=$('options').onclick=()=>openSheet('langs',Object.entries(languages).map(([code,a])=>[code,a[0],'']),pair,x=>pair=x);
+function openSheet(id,rows,selected,choose){
+ stop();const panel=$(id);panel.querySelector('button').onclick=()=>panel.close();
+ panel.querySelectorAll('.option').forEach(x=>x.remove());
+ rows.forEach(([id,title,caption])=>{const el=create('button','option',title);el.setAttribute('aria-pressed',String(id===selected));if(caption)el.append(create('small','',caption));el.onclick=()=>{choose(id);panel.close();render(role?0:1)};panel.append(el)});panel.showModal()
+}
+$('lock').onchange=()=>render(role?0:1);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stop()});
+synth?.getVoices();
+const ctx=document.querySelector('canvas').getContext('2d');
+let previous=0;
+function draw(ms){
+ if(ms>0&&!playing)return;
+ if(ms>0&&ms-previous<38){requestAnimationFrame(draw);return}previous=ms;
+ const t=ms/970;ctx.clearRect(0,0,900,260);
+ for(let j=0;j<3;j++){
+  const n=j===2?9:42;
+  for(let i=0;i<n;i++){ctx.beginPath();const f=i/n;
+   for(let k=0;k<=180;k++){const x=k/180;
+    const y=127+(j===2?25*Math.sin(x*12+0.8+t)+f*10:(j?1:-1)*((.3+f*.76)*70*Math.sin(13*x-1.5*f+t+j*.9)+25*Math.cos(7*x+4*f-.45*t)));
+    ctx.lineTo(x*900,y)}
+   ctx.strokeStyle=j===2?'rgba(243,177,46,.32)':j?'rgba(45,192,170,.29)':'rgba(6,166,101,.33)';ctx.lineWidth=j===2?1.75:1.35;ctx.stroke()
+  }
+ }
+ if(playing&&!matchMedia('(prefers-reduced-motion: reduce)').matches)requestAnimationFrame(draw)
+}
+draw(0);render(1);
+const notice=(id,msg='')=>{$(id).hidden=!msg;$(id).textContent=msg};
+const line=(x,max)=>typeof x==='string'&&x.trim()===x&&x.length>0&&x.length<=max&&!/[\p{Cc}\p{Cf}\u2028\u2029]/u.test(x);
+const valid=p=>line(p.sku,48)&&line(p.name,120)&&/^\d{1,8}(\.\d{1,2})?$/.test(p.usd)&&Number(p.usd)>0;
+const cents=s=>BigInt(s.split('.')[0])*100n+BigInt(((s.split('.')[1]||'')+'00').slice(0,2));
+const money=n=>String(n/100n)+'.'+String(n%100n).padStart(2,'0');
+function product(){return {sku:$('sku').value.trim(),name:$('name').value.trim(),usd:$('price').value.trim().replace(',','.')}}
+function clearPreview(){$('output').hidden=true;notice('warning')}
+document.querySelector('.grid').oninput=clearPreview;
+$('sample').onclick=()=>{clearPreview();['sku','name','price','qty','days','freight'].forEach((id,i)=>$(id).value=['V-01','Electric tricycle','480.00','20','15','excluded'][i])};
+$('preview').onclick=()=>{
+ clearPreview();const p=product(),qty=$('qty').value,days=$('days').value,freight=$('freight').value;
+ if(!valid(p)||!(/^[1-9]\d{0,6}$/.test(qty)&&+qty<=1e6&&/^[1-9]\d{0,3}$/.test(days)&&+days<=3650&&freight))return notice('warning','请填写完整商品资料、正整数数量和交期，并确认运费。美元单价支持两位小数。');
+ $('output').textContent=['QUOTATION · '+p.sku,p.name,'Quantity: '+qty,'Unit price: USD '+money(cents(p.usd)),'Total: USD '+money(cents(p.usd)*BigInt(qty)),'Freight: '+freight,'Lead time: '+days+' days'].join('\n');
+ $('output').hidden=false
+};
+function entry({name,sku,usd},selected){
+ const node=create('div','entry'),toggle=create('input',''),model=create('input',''),remove=create('button','plain','✕');
+ toggle.type='checkbox';toggle.checked=selected;toggle.ariaLabel='选中 '+name;
+ model.type='text';model.value=sku;model.maxLength=48;model.placeholder='填写型号';model.ariaLabel='型号';
+ remove.ariaLabel='移除商品';remove.onclick=()=>node.remove();
+ node.append(toggle,create('span','',name+' · $'+usd),model,remove);
+ node.value=()=>toggle.checked?{sku:model.value.trim(),name,usd}:null;return node
+}
+$('add').onclick=()=>{
+ const p=product();clearPreview();
+ if(!valid(p))return notice('warning','请先填写型号、品名和有效的美元单价。');
+ if($('rows').childElementCount>=500)return notice('warning','目录最多 500 项。');
+ $('rows').append(entry(p,true));notice('issue')
+};
+$('import').onchange=async e=>{
+ const file=e.target.files[0];if(!file)return;e.target.value='';
+ try{
+  if(file.size>4000000)throw Error();
+  const data=JSON.parse(await file.text());let items;
+  if(Array.isArray(data)){
+   if(!data.every(p=>typeof p.usd==='string'&&valid(p)))throw Error();
+   items=data.map(({sku,name,usd})=>({sku,name,usd}))
+  }else{
+   const q=data.quote;
+   if(!q||q.currency!=='USD'||q.status==='已作废'||q.revokedAt||[q.expiresAt,q.validUntil].some(v=>v!=null&&(!Number.isFinite(v)||v<=Date.now())))throw Error();
+   items=data.items.filter(x=>!x.lineType||['product','item'].includes(x.lineType)).map(x=>({sku:'',name:x.name,usd:String(x.unitPrice)}));
+   if(items.some(x=>!valid({...x,sku:'check'})))throw Error();
+  }
+  if(!items.length||items.length+$('rows').childElementCount>500)throw Error();
+  $('rows').append(...items.map(p=>entry(p,false)));notice('issue','已读取 '+items.length+' 项。请核对报价与适用客户，填写型号，勾选可对外使用的项目。')
+ }catch{notice('issue','导入失败。请选择未过期的美元报价 JSON 或 Vela 目录，检查单价与格式，总项目须在 1–500 项内。')}
+};
+$('clear').onclick=()=>{$('rows').replaceChildren();notice('issue')};
+$('download').onclick=()=>{
+ const data=[...$('rows').children].map(el=>el.value()).filter(Boolean);
+ if(!data.length||!data.every(valid)||new Set(data.map(p=>p.sku.toLowerCase())).size!==data.length)return notice('issue','请勾选商品，并为每项填写唯一的型号。');
+ const blob=new Blob([JSON.stringify(data,null,2)],{type:'application/json'});if(blob.size>512000)return notice('issue','目录过大，请减少勾选项目。');
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='Vela-products.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),3000);notice('issue','已生成含 '+data.length+' 项的商品目录。')
+};
+</script>
+</html>

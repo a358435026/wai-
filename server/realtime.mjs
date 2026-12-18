@@ -52,7 +52,7 @@ function rolePrompt(opts) {
   }
 }
 
-function configure(opts) {
+function configure(opts, pause) {
   return {
     type: 'session.update',
     session: {
@@ -64,7 +64,7 @@ function configure(opts) {
           transcription: { model: 'gpt-4o-mini-transcribe' },
           // Never let subsequent speech cancel a previous translated sentence.
           turn_detection: { type: 'server_vad', threshold: 0.5, prefix_padding_ms: 300,
-            silence_duration_ms: 380, create_response: false, interrupt_response: false }
+            silence_duration_ms: opts.role === 'translator' ? pause : 380, create_response: false, interrupt_response: false }
         },
         output: { format: { type: 'audio/pcm', rate: 24000 }, voice: 'marin' }
       }
@@ -83,6 +83,7 @@ export function realtime(opts, config, send, fail) {
   const socket = (config.openUpstream ?? connect)(config);
   const pcm24 = resampler();
   const pending = [], history = [], seen = new Set(), speaking = new Set();
+  const transcripts = new Map();
   let current, count = 0, stopped = false, ready = false;
   let finishing = false, drained = false, gotAudio = false;
   let drainTimer, quietTimer;
@@ -95,17 +96,21 @@ export function realtime(opts, config, send, fail) {
     socket.send(JSON.stringify(payload));
   }
   function complete() {
-    if (!finishing || !drained || current || pending.length || speaking.size || stopped) return;
+    if (!finishing || !drained || current || pending.length || speaking.size || transcripts.size || stopped) return;
     send({ type: 'finished' });
   }
 
   function enqueue(itemId, source) {
     if (itemId && seen.has(itemId)) return;
     if (count >= config.turns || pending.length >= 12) return fail('会话轮数或等待播报的语句过多，请分段重试。');
-    if (itemId) seen.add(itemId);
+    if (itemId) {
+      seen.add(itemId);
+      source = transcripts.get(itemId);
+      transcripts.delete(itemId);
+    }
     const t = { id: ++count, itemId, source, translation: '', seq: 0, early: [], bytes: 0 };
     pending.push(t);
-    if (itemId) t.asrTimer = setTimeout(() => fail('原文识别超时，已停止播报以避免错向。'), 12_000);
+    if (itemId && !source) t.asrTimer = setTimeout(() => fail('原文识别超时，已停止播报以避免错向。'), 12_000);
     pump();
   }
 
@@ -186,8 +191,15 @@ export function realtime(opts, config, send, fail) {
         return fail('原文识别失败，请重试。');
       case 'conversation.item.input_audio_transcription.completed': {
         const t = [current, ...pending].find(t => t && t.itemId === e.item_id);
-        if (!t || t.source) return;
+        if (!e.item_id || t?.source || (!t && seen.has(e.item_id))) return;
         if (!e.transcript?.trim()) return fail('没有识别到可译原文。');
+        // Never use ASR arrival order as turn order. A pre-commit transcript
+        // must be attached to its own audio item, not the currently playing one.
+        if (!t) {
+          if (transcripts.size >= 12) return fail('缺少对应语音，已暂停接收转写。');
+          transcripts.set(e.item_id, e.transcript.trim());
+          return;
+        }
         t.source = e.transcript.trim();
         clearTimeout(t.asrTimer);
         return release(t);
@@ -222,7 +234,7 @@ export function realtime(opts, config, send, fail) {
     }
   }
 
-  socket.on('open', () => tx(configure(opts)));
+  socket.on('open', () => tx(configure(opts, config.translatorPause)));
   socket.on('message', bytes => {
     try { receive(JSON.parse(bytes.toString())); }
     catch { fail('无法读取语音服务响应。'); }
@@ -245,6 +257,7 @@ export function realtime(opts, config, send, fail) {
     },
     stop() {
       stopped = true;
+      transcripts.clear();
       for (const t of [current, ...pending]) {
         clearTimeout(t?.timeout);
         clearTimeout(t?.asrTimer);
