@@ -231,3 +231,23 @@ test('three consecutive sentences: source before commit, reverse ASR, duplicate 
   emit({type:'session.updated'});
   await read('finished');
 });
+
+test('opt-in long session: ordered 1200-turn loopback, finite turn and duration limits', {timeout:20000}, async t=>{
+  assert.throws(()=>createGateway({VELA_ACCESS_TOKEN:code,VELA_SESSION_SECONDS:3601}),/SECONDS/);
+  assert.throws(()=>createGateway({VELA_ACCESS_TOKEN:code,VELA_TURNS:1801}),/TURNS/);
+  const {start}=await setup(t,{VELA_SESSION_SECONDS:3600,VELA_TURNS:1200});
+  const {post,read}=await start();
+  await read('ready');
+  const pairs=[['كم سعر هذه الدراجة؟','zh'],['每辆 480 美元，不含运费。','ar'],['¿Cuánto tarda la entrega?','zh'],['交期为 15 天。','es']];
+  for(let i=1;i<=1200;i++){
+    const [text,lang]=pairs[(i-1)%pairs.length];
+    post({type:'text',text});
+    assert.deepEqual(await read('source'),{type:'source',id:i,text});
+    assert.equal((await read('translation')).id,i);
+    const audio=await read('audio');
+    assert.deepEqual([audio.id,audio.lang,audio.seq],[i,lang,0]);
+    assert.equal((await read('done')).id,i);
+  }
+  post({type:'text',text:pairs[0][0]});
+  assert.match((await read('error')).message,/轮数上限/);
+});

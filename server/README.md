@@ -38,7 +38,7 @@ POST /session 携带 Authorization: Bearer <访问码>，JSON 包含 role（tran
 
 收到 ready 后发 16 kHz 单声道 PCM16LE 二进制，80 ms 一包。可发送 JSON text（text 字段 ≤1500 UTF-16 单元）。source/translation 是按 id 累积的文本，audio 携带 id、从 0 起的 seq、base64 的 24 kHz PCM16LE；done 标记该轮完成。客户端 finish 后等待 finished 再排空扬声器队列。遇 error 终止并显示诊断。音频及对话内容不写入本服务日志；在线模式会发送给模型提供商。
 
-单进程默认上限：VELA_CONCURRENCY=1，VELA_SESSION_SECONDS=300（最大 1800），VELA_TURNS=50，VELA_SESSIONS_PER_HOUR=10；空闲 30 秒或连续近静音 60 秒断开。做 60 分钟连续稳定性测试之前需单独设计续接及鉴权，当前不能把多个短会话当作一次长会话。语音触发的上游回复各自排队，未确认原文前缓存提前到达的译音。金额与运费句由手机等待完整译文再校验，可能增加延迟。
+单进程默认上限：VELA_CONCURRENCY=1，VELA_SESSION_SECONDS=300（最大 3600），VELA_TURNS=50（最大 1800），VELA_SESSIONS_PER_HOUR=10；空闲 30 秒或连续近静音 60 秒断开。长时间试验需要单独配置时长和轮次上限。网关允许将单次时长设到一小时；[上游会话也有 60 分钟上限](https://developers.openai.com/api/docs/guides/realtime-conversations)，到期不会自动续接。计时包含建连过程，无法保证用户可以足时讲话。1200 轮连续回环用例只测事件顺序和轮次限制，不是 60 分钟实测。语音触发的上游回复各自排队，未确认原文前缓存提前到达的译音。金额与运费句由手机等待完整译文再校验，可能增加延迟。
 
 真实端到端评测需使用外部录音并按 [验收说明](../VELA.md) 比较。
 

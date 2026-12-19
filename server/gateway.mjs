@@ -38,8 +38,8 @@ export function createGateway(env = process.env, { openUpstream } = {}) {
   if (translatorPause < 180) throw Error('Invalid VELA_TRANSLATION_PAUSE_MS');
   const sessions = cap(env, 'VELA_SESSIONS_PER_HOUR', 10, 300);
   const active = cap(env, 'VELA_CONCURRENCY', 1, 8);
-  const seconds = cap(env, 'VELA_SESSION_SECONDS', 300, 1800);
-  const turns = cap(env, 'VELA_TURNS', 50, 300);
+  const seconds = cap(env, 'VELA_SESSION_SECONDS', 300, 3600);
+  const turns = cap(env, 'VELA_TURNS', 50, 1800);
   const waiting = new Map();
   const upgrades = [];
   const peers = new WebSocketServer({ noServer: true, perMessageDeflate: false, maxPayload: 32_000 });
