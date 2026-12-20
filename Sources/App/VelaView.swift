@@ -14,7 +14,7 @@ struct VelaView: View {
     @FocusState private var writing: Bool
 
     private enum Panel: String, Identifiable {
-        case settings, role, language, direct, quote
+        case settings, role, language, quote
         var id: String { rawValue }
     }
 
@@ -48,17 +48,6 @@ struct VelaView: View {
                 }
             case .settings: VelaSettingsSheet(model: model)
             case .language: VelaLanguageSheet(model: model)
-            case .direct:
-                VStack(spacing: 0) {
-                    HStack {
-                        Button { panel = nil } label: {
-                            Label("返回 Vela", systemImage: "chevron.backward")
-                                .frame(minHeight: 44)
-                        }.accessibilityIdentifier("velaDirectClose")
-                        Spacer()
-                    }.padding(.horizontal)
-                    ContentView()
-                }
             case .quote: VelaQuoteView()
             }
         }
@@ -87,9 +76,6 @@ struct VelaView: View {
     private var header: some View {
         HStack {
             Menu {
-                Button { panel = .direct } label: {
-                    Label("火山 / 百炼 · 直连", systemImage: "antenna.radiowaves.left.and.right")
-                }.disabled(model.active).accessibilityIdentifier("velaDirect")
                 Button { panel = .quote } label: {
                     Label("报价单", systemImage: "doc.text")
                 }.disabled(model.active).accessibilityIdentifier("velaQuote")
@@ -226,9 +212,9 @@ struct VelaView: View {
 
     private var introduction: some View {
         VStack(spacing: 12) {
-            Text(model.demo ? "先听一段双语对话" : model.role.velaPrompt)
+            Text(model.demo ? "离线演示" : model.role.velaPrompt)
                 .font(.title2.weight(.semibold))
-            Text(model.demo ? "离线演示使用预设台词和系统语音，不会录音。" : model.role.velaHelp)
+            Text(model.demo ? "仅供界面测试，不代表已连接 GPT 或翻译服务。" : model.role.velaHelp)
                 .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             if model.demo && !model.active {
                 Button("连接语音服务") { panel = .settings }

@@ -49,7 +49,7 @@ final class VelaModel: ObservableObject {
         }
     }
     @Published var muted = false
-    @Published var demo = UserDefaults.standard.object(forKey: "vela.demo") as? Bool ?? true {
+    @Published var demo = UserDefaults.standard.object(forKey: "vela.demo") as? Bool ?? false {
         didSet { if demo != oldValue { resetConversation() } }
     }
     @Published var serverURL = UserDefaults.standard.string(forKey: "vela.server") ?? "" {
